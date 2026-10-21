@@ -167,7 +167,7 @@ public:
     QString halikeyPortName() const;
     void setHalikeyPortName(const QString &portName);
     int halikeyDeviceType() const;
-    void setHalikeyDeviceType(int type); // 0=V14, 1=MIDI, 2=HaliKey Pro
+    void setHalikeyDeviceType(int type); // 0=V14, 1=HaliKey MIDI, 2=HaliKey Pro, 3=Vail
     int sidetoneVolume() const;
     void setSidetoneVolume(int value); // 0-100, default 30
     // HaliKey keyer (PaddleKeyer). Mode: 0 = follow the K4's Iambic A/B (KP), 1 = Plain Iambic,
@@ -184,6 +184,9 @@ public:
     void setHalikeyMuteRadioMonitor(bool mute);
     bool halikeyProSync() const; // sync WPM, pitch, and paddle settings over HaliKey Pro USB serial
     void setHalikeyProSync(bool enabled);
+    // Vail: false = the adapter's own buzzer (default), true = QK4's computer sidetone.
+    bool vailComputerSidetone() const;
+    void setVailComputerSidetone(bool enabled);
 
     // DX Cluster settings
     QVector<DxClusterEntry> dxClusters() const;
@@ -295,6 +298,7 @@ signals:
     void halikeyDitMemoryDelayChanged(int percent);
     void halikeyMuteRadioMonitorChanged(bool mute);
     void halikeyProSyncChanged(bool enabled);
+    void vailComputerSidetoneChanged(bool enabled);
     void dxClusterSettingsChanged();
     void iaruRegionChanged(int region);
     void bandPlanOverlayEnabledChanged(bool enabled);
@@ -331,7 +335,7 @@ private:
 
     // HaliKey settings
     QString m_halikeyPortName;
-    int m_halikeyDeviceType = 0; // 0=V14, 1=MIDI, 2=HaliKey Pro
+    int m_halikeyDeviceType = 0; // 0=V14, 1=HaliKey MIDI, 2=HaliKey Pro, 3=Vail
     int m_sidetoneVolume = 30;   // Default 30%
     int m_halikeyKeyerMode = 0;
     bool m_halikeyStraightKey = false;
@@ -339,6 +343,7 @@ private:
     int m_halikeyDitMemoryDelay = 33;
     bool m_halikeyMuteRadioMonitor = false;
     bool m_halikeyProSync = true;
+    bool m_vailComputerSidetone = false;
 
     // Macro settings
     QMap<QString, MacroEntry> m_macros;
