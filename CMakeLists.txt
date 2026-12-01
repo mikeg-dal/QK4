@@ -161,6 +161,7 @@ set(SOURCES
     src/utils/rtscheduling.cpp
     src/utils/rtsemaphore.cpp
     src/utils/threadshutdown.cpp
+    src/utils/threadwake.cpp
     src/network/protocol.cpp
     src/network/networkmetrics.cpp
     src/network/kpa1500client.cpp
@@ -352,6 +353,7 @@ set(HEADERS
     src/utils/rtscheduling.h
     src/utils/rtsemaphore.h
     src/utils/threadshutdown.h
+    src/utils/threadwake.h
     src/utils/panelscale.h
     src/utils/spscring.h
     src/network/protocol.h

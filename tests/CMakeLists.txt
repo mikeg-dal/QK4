@@ -567,6 +567,12 @@ target_include_directories(test_seriallinepoller PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(test_seriallinepoller Qt6::Core Qt6::Test)
 add_test(NAME SerialLinePollerTests COMMAND test_seriallinepoller)
 
+# ThreadWake: a real-time thread waking another thread's event loop without allocating.
+add_executable(test_threadwake test_threadwake.cpp ${CMAKE_SOURCE_DIR}/src/utils/threadwake.cpp)
+target_include_directories(test_threadwake PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_threadwake Qt6::Core Qt6::Test)
+add_test(NAME ThreadWakeTests COMMAND test_threadwake)
+
 add_executable(test_sidetonescheduler test_sidetonescheduler.cpp ${CMAKE_SOURCE_DIR}/src/audio/sidetonescheduler.cpp)
 target_include_directories(test_sidetonescheduler PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sidetonescheduler Qt6::Core Qt6::Test)
