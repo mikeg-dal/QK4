@@ -471,6 +471,7 @@ set(HEADERS
     src/hardware/paddlekeyer.h
     src/hardware/keyertiming.h
     src/hardware/cwgate.h
+    src/hardware/pttgate.h
     src/hardware/keyerruntime.h
     src/hardware/seriallinepoller.h
 )

@@ -567,6 +567,12 @@ target_include_directories(test_seriallinepoller PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(test_seriallinepoller Qt6::Core Qt6::Test)
 add_test(NAME SerialLinePollerTests COMMAND test_seriallinepoller)
 
+# PttGate: when a CW interface's PTT contact may key the transmitter (pure logic).
+add_executable(test_pttgate test_pttgate.cpp)
+target_include_directories(test_pttgate PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_pttgate Qt6::Core Qt6::Test)
+add_test(NAME PttGateTests COMMAND test_pttgate)
+
 # ThreadWake: a real-time thread waking another thread's event loop without allocating.
 add_executable(test_threadwake test_threadwake.cpp ${CMAKE_SOURCE_DIR}/src/utils/threadwake.cpp)
 target_include_directories(test_threadwake PRIVATE ${CMAKE_SOURCE_DIR}/src)
