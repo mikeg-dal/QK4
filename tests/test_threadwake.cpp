@@ -76,12 +76,20 @@ private slots:
     // The contract the consumer relies on: every item published before its wake() is visible by the
     // time the queue is drained to empty, however the wakes coalesced. This is the regression gate
     // on the fence pairing in wake()/onWake() - a lost wake here is a PTT edge the radio never sees.
+    //
+    // WHY the ring is made to overflow by construction rather than by racing: the consumer is this
+    // thread, and it cannot run until this thread processes events. So withholding processEvents()
+    // until the producer has actually been refused a push guarantees the drain starts from a full
+    // ring, on any machine and under any sanitizer. An earlier version of this test asserted that a
+    // refusal had happened after the fact, and passed only when the producer happened to outrun the
+    // consumer - it failed under ASAN, which is a flaky test, not a finding.
     void everyPublishedItemIsSeen() {
         constexpr int kItems = 2000;
         ThreadWake wake;
         SpscRing<int, 64> queue;
         std::atomic<int> seen{0};
-        std::atomic<int> refused{0};
+        std::atomic<int> accepted{0};
+        std::atomic<bool> ringFilled{false};
 
         connect(&wake, &ThreadWake::woken, &wake, [&]() {
             int value = 0;
@@ -92,24 +100,32 @@ private slots:
         std::thread producer([&]() {
             for (int i = 0; i < kItems; ++i) {
                 while (!queue.push(i)) {
-                    // The ring is small on purpose, so the consumer really has to keep up.
-                    refused.fetch_add(1, std::memory_order_relaxed);
+                    ringFilled.store(true, std::memory_order_release);
                     std::this_thread::yield();
                 }
+                accepted.fetch_add(1, std::memory_order_relaxed);
                 wake.wake();
             }
         });
 
-        QDeadlineTimer deadline(10000);
+        // Deliberately no event processing until the ring has refused a push. The producer sets the
+        // flag from inside its retry loop and keeps yielding, so this cannot deadlock: the only
+        // thing it waits for is the drain that starts below.
+        QDeadlineTimer fill(10000);
+        while (!ringFilled.load(std::memory_order_acquire) && !fill.hasExpired())
+            std::this_thread::yield();
+        QVERIFY2(ringFilled.load(), "the producer was never refused a push; the ring did not fill");
+
+        QDeadlineTimer deadline(30000);
         while (seen.load(std::memory_order_relaxed) < kItems && !deadline.hasExpired())
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
         producer.join();
-        // Anything the producer pushed after the last processEvents is still queued.
+        // Anything pushed after the last processEvents is still queued.
         int value = 0;
         while (queue.pop(value))
             seen.fetch_add(1, std::memory_order_relaxed);
 
-        QVERIFY2(refused.load() > 0, "the ring never filled; the test did not exercise a busy consumer");
+        QCOMPARE(accepted.load(), kItems);
         QCOMPARE(seen.load(), kItems);
     }
 
