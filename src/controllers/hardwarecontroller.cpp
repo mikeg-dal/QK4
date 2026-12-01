@@ -289,7 +289,7 @@ QString HardwareController::halikeyName() const {
     // constructed from the same value. Named for the operator, matching the Options dropdown, so a
     // notification and the settings page cannot disagree about what the device is called.
     return RadioSettings::instance()->halikeyDeviceType() == 1 ? QStringLiteral("HaliKey MIDI")
-                                                               : QStringLiteral("HaliKey V1.4");
+                                                               : QStringLiteral("HaliKey Serial");
 }
 
 void HardwareController::reportThreadScheduling() {

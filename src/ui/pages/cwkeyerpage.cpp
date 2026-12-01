@@ -37,7 +37,7 @@ CwKeyerPage::CwKeyerPage(HalikeyDevice *halikeyDevice, RadioState *radioState, C
 
     m_cwKeyerDeviceTypeCombo = new QComboBox(this);
     m_cwKeyerDeviceTypeCombo->setStyleSheet(K4Styles::Dialog::comboBox());
-    m_cwKeyerDeviceTypeCombo->addItem("HaliKey V1.4", HaliKeyPortScan::kSerialType);
+    m_cwKeyerDeviceTypeCombo->addItem("HaliKey Serial", HaliKeyPortScan::kSerialType);
     m_cwKeyerDeviceTypeCombo->addItem("HaliKey MIDI", HaliKeyPortScan::kMidiType);
     m_cwKeyerDeviceTypeCombo->setCurrentIndex(RadioSettings::instance()->halikeyDeviceType());
     updateCwKeyerDescription();
@@ -337,7 +337,9 @@ void CwKeyerPage::updateCwKeyerDescription() {
                                     "The HaliKey MIDI uses standard MIDI note events to detect paddle inputs.");
     } else {
         m_cwKeyerDescLabel->setText("Connect a HaliKey paddle interface to send CW via the K4's keyer. "
-                                    "The HaliKey uses serial port flow control signals to detect paddle inputs.");
+                                    "The HaliKey uses serial port flow control signals to detect paddle inputs. "
+                                    "\"HaliKey Serial\" covers every v1 device, including the ones labelled "
+                                    "V1.4 or sealed in heat-shrink.");
     }
 }
 
