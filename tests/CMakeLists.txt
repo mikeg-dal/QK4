@@ -318,6 +318,9 @@ add_executable(test_eqpopup
 )
 target_link_libraries(test_eqpopup qk4_test_widgets)
 target_include_directories(test_eqpopup PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# The EQ key-clearance case measures the real Inter faces. They are a resource of the app target
+# only, so the test loads them from the source tree instead of drawing with a substitute font.
+target_compile_definitions(test_eqpopup PRIVATE QK4_FONT_DIR="${CMAKE_SOURCE_DIR}/resources/fonts")
 target_link_libraries(test_eqpopup Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
 add_test(NAME EqPopupTests COMMAND test_eqpopup)
 set_tests_properties(EqPopupTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

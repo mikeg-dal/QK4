@@ -366,7 +366,15 @@ constexpr int SliderMinHeight = 20;    // Minimum widget height to prevent handl
 // K4's own RX GRAPHIC EQUALIZER screen: the dB value, a track with a + cap and a - cap, and the
 // frequency key under it. The radio's knob and "A" icons are deliberately not replicated.
 // =============================================================================
-constexpr int EqBandWidth = 46;    // One band column; fits "3200" on its key at FontSizeCaption
+// One band column. 25 px is the narrowest the frequency key can be: its widest label is "0.4" at
+// 16.52 px in Inter Bold at FontSizeCaption - which IS FontSizeFloor, so the text cannot be shrunk
+// to fit a thinner key - and ButtonTextClearance either side of that needs 24.52. Measured, not
+// estimated; "3.2" looks like the widest label and is not (15.88), so the gate is the test case
+// everyFrequencyKeyClearsItsTextInsideTheColumn and not this comment. Also >= MinClickTarget, which
+// the + and - caps need since they are only EqCapHeight tall. WHY the keys read kHz and not the K4's
+// own 100-3200 Hz: four digits need 26 px of text and so a 34 px key - three quarters of the 46 px
+// this column used to be, not half of it.
+constexpr int EqBandWidth = 25;
 constexpr int EqBandSpacing = 6;   // Between two columns
 constexpr int EqValueHeight = 16;  // The dB value above the track
 constexpr int EqTrackHeight = 152; // The track, + cap to - cap

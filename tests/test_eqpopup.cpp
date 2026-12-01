@@ -11,11 +11,16 @@
 #include "ui/styling/k4constants.h"
 #include "ui/widgets/featuremenubar.h"
 
+#include "ui/styling/k4styles.h"
+
+#include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QLayout>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
 #include <QWheelEvent>
+#include <QtMath>
 
 using namespace K4Styles::Dimensions;
 
@@ -202,6 +207,42 @@ private slots:
         QVERIFY(bands.at(6)->isSelected());
         QCOMPARE(bands.at(6)->value(), 7);
         QCOMPARE(spy.size(), 0);
+    }
+
+    // --- the geometry floor the narrow column sits on -------------------------------------------
+
+    // EqBandWidth is 24 because that is exactly what the widest frequency key needs. Both halves of
+    // that claim are pinned here, so a later narrowing clips a label in this test rather than on the
+    // radio - the reason the keys read kHz at all.
+    //
+    // Measured in Inter, loaded from the source tree: the fonts are a resource of the app target, so
+    // a test binary otherwise draws with a substitute and would be measuring the wrong glyphs. If
+    // they cannot be loaded the case skips rather than returning a verdict about another font.
+    void everyFrequencyKeyClearsItsTextInsideTheColumn() {
+        bool loaded = true;
+        for (const char *face : {"Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf"})
+            loaded &= QFontDatabase::addApplicationFont(QStringLiteral(QK4_FONT_DIR "/") + face) >= 0;
+        if (!loaded || !QFontDatabase::families().contains(QStringLiteral("Inter")))
+            QSKIP("Inter not loadable from the source tree; the measurement would be of a substitute");
+
+        const QFontMetricsF metrics(K4Styles::Fonts::paintFont(FontSizeCaption));
+        for (const char *label : RxEqPopupWidget::FREQ_LABELS) {
+            const qreal clearance = (EqBandWidth - metrics.horizontalAdvance(QString::fromLatin1(label))) / 2;
+            QVERIFY2(
+                clearance >= ButtonTextClearance,
+                qPrintable(
+                    QString("key '%1': %2 px each side in a %3 px column").arg(label).arg(clearance).arg(EqBandWidth)));
+        }
+        // The dB readout above the track shares the column and is not a key, so it owes no
+        // clearance - but it must still fit inside it.
+        for (const QString &value : {QStringLiteral("+16"), QStringLiteral("-16")})
+            QVERIFY2(metrics.horizontalAdvance(value) <= EqBandWidth, qPrintable(value));
+    }
+
+    // The + and - caps are the smallest things in the popup a finger or a cursor has to hit.
+    void theCapsAreNoSmallerThanTheMinimumClickTarget() {
+        QVERIFY(EqBandWidth >= MinClickTarget);
+        QVERIFY(EqCapHeight >= MinClickTarget);
     }
 
     // --- FLAT ---------------------------------------------------------------------------------

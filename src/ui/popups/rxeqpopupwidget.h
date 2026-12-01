@@ -87,7 +87,9 @@ private:
  * @brief RX / TX graphic equalizer popup: eight bands, our four presets and FLAT.
  *
  * Two instances exist (RX cyan, TX amber). Each band adjusts -16 to +16 dB in 1 dB steps over the
- * K4's own frequencies: 100, 200, 400, 800, 1200, 1600, 2400, 3200 Hz.
+ * K4's own frequencies: 100, 200, 400, 800, 1200, 1600, 2400, 3200 Hz. The keys print them in kHz
+ * (0.1 ... 3.2) and the units column says so, because four digits do not fit a key as narrow as
+ * EqBandWidth - see the note on that token.
  *
  * The title band, the dB / Hz units column and the rule before the preset column are painted by
  * paintContent() on the content panel rather than built as child widgets: they carry no behaviour,
@@ -98,6 +100,9 @@ class RxEqPopupWidget : public K4PopupBase {
     Q_OBJECT
 
 public:
+    /// The frequency keys, in band order, in kHz. Public so a test can measure them against the key.
+    static constexpr const char *FREQ_LABELS[8] = {"0.1", "0.2", "0.4", "0.8", "1.2", "1.6", "2.4", "3.2"};
+
     explicit RxEqPopupWidget(const QString &title = "RX GRAPHIC EQUALIZER",
                              const QString &accentColor = K4Styles::Colors::VfoACyan, QWidget *parent = nullptr);
 
@@ -134,8 +139,6 @@ private:
     QPushButton *m_flatBtn = nullptr;
     QVector<EqPresetRowWidget *> m_presetRows;
     int m_selectedBand = 0;
-
-    static constexpr const char *FREQ_LABELS[8] = {"100", "200", "400", "800", "1200", "1600", "2400", "3200"};
 };
 
 /**

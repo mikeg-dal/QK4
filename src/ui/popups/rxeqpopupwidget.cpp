@@ -16,7 +16,7 @@ using namespace K4Styles::Dimensions;
 constexpr int HairlineWidth = 1;
 // The grip's three lines, as the K4 draws them, and how far in from the grip's edges they run.
 constexpr int GripLines = 3;
-constexpr int GripInsetX = 6;
+constexpr int GripInsetX = 4; // kept proportional to EqBandWidth: 6 left only 12 px of line at 24 px
 constexpr int GripLineGap = 4;
 } // namespace
 
@@ -357,7 +357,7 @@ void RxEqPopupWidget::paintContent(QPainter &painter, const QRect &panelRect) {
     painter.drawText(QRect(units.left(), units.top(), units.width(), EqValueHeight), Qt::AlignCenter,
                      QStringLiteral("dB"));
     painter.drawText(QRect(units.left(), units.bottom() + 1 - EqKeyHeight, units.width(), EqKeyHeight), Qt::AlignCenter,
-                     QStringLiteral("Hz"));
+                     QStringLiteral("kHz"));
 
     // --- the rule between the bands and the preset column ----------------------------------------
     const int rightColumnLeft = m_presetRows.first()->geometry().left();
