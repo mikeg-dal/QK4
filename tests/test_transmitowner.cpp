@@ -174,7 +174,7 @@ private slots:
     // Esc, losing the radio, and shutting down all release whoever holds it. AUD-001 was exactly
     // this not happening: the gate survived a disconnect and the next mic-device change transmitted.
     void releaseAllReleasesAnyOwner() {
-        for (auto who : {Owner::PttButton, Owner::Xmit, Owner::CatClient, Owner::TciClient}) {
+        for (auto who : {Owner::PttButton, Owner::DevicePtt, Owner::Xmit, Owner::CatClient, Owner::TciClient}) {
             const Route how = (who == Owner::Xmit) ? Route::RadioLocal : Route::StreamedFromHere;
             State s;
             engage(s, who, how);
@@ -413,12 +413,51 @@ private slots:
         QCOMPARE(remote.owner, Owner::Radio);
     }
 
+    // ---- Device PTT (a PTT contact on a CW interface) ------------------------------------------
+
+    // The device's switch and the on-screen button are two of the operator's own hands on one
+    // transmitter: each is refused while the other holds it, and neither one's release ends the
+    // other's. Getting this wrong would let a stale release from one unkey the other mid-word.
+    void devicePttAndPttButtonDoNotReleaseEachOther() {
+        for (auto holder : {Owner::PttButton, Owner::DevicePtt}) {
+            const Owner other = holder == Owner::DevicePtt ? Owner::PttButton : Owner::DevicePtt;
+            State s;
+            engage(s, holder, Route::StreamedFromHere);
+            QVERIFY(engage(s, other, Route::StreamedFromHere).refused);
+            QVERIFY(release(s, other).ignored);
+            QCOMPARE(s.owner, holder);
+        }
+    }
+
+    // Local, exactly as the PTT button is: it takes the transmitter from a remote client and brings
+    // the microphone with it, and it does not send TX; - the tunnel header keys the K4.
+    void devicePttTakesItFromRemote() {
+        State s;
+        engage(s, Owner::TciClient, Route::StreamedFromHere);
+        const Effects e = engage(s, Owner::DevicePtt, Route::StreamedFromHere);
+        QVERIFY(!e.refused);
+        QCOMPARE(s.owner, Owner::DevicePtt);
+        QVERIFY(e.setSource);
+        QCOMPARE(e.source, AudioSource::Microphone);
+        QVERIFY(!e.sendTx);
+    }
+
+    // A client must never take the transmitter from the operator's switch, in either direction.
+    void aClientCannotTakeItFromTheDevicePtt() {
+        for (auto client : {Owner::CatClient, Owner::TciClient}) {
+            State s;
+            engage(s, Owner::DevicePtt, Route::StreamedFromHere);
+            QVERIFY(engage(s, client, Route::StreamedFromHere).refused);
+            QCOMPARE(s.owner, Owner::DevicePtt);
+        }
+    }
+
     // ---- Invariants over every transition -----------------------------------------------------
 
     // TX; and RX; are mutually exclusive in a single decision, the gate is only written when it
     // actually changes, and `transmitting` always agrees with the state the call left behind.
     void everyTransitionIsSelfConsistent() {
-        const Owner owners[] = {Owner::None,      Owner::PttButton, Owner::Xmit,
+        const Owner owners[] = {Owner::None,      Owner::PttButton, Owner::DevicePtt, Owner::Xmit,
                                 Owner::CatClient, Owner::TciClient, Owner::Radio};
         const Route routes[] = {Route::None, Route::StreamedFromHere, Route::RadioLocal, Route::CatKeyedAndStreamed,
                                 Route::Observed};

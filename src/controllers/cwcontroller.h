@@ -75,11 +75,17 @@ class KpodPlusDevice;
 //   6. The link is never gated: a KZU closing an open KZD must always reach the K4. Suppression
 //      is the inhibit's job, upstream of the keyer.
 //
-// Footswitch PTT: REMOVED, deliberately
-// -------------------------------------
-//   Neither transport keys PTT from a footswitch. On V1.4 the pedal and the dit lever both drive
-//   CTS and are indistinguishable on the wire; the MIDI variant's note 31 is ignored. A footswitch
-//   plugged into the K4 itself is unaffected.
+// Footswitch PTT: still withdrawn on the V1.4 serial, deliberately
+// ----------------------------------------------------------------
+//   This class keys PTT from nothing. On V1.4 the pedal and the dit lever both drive CTS and are
+//   indistinguishable on the wire, so footswitch PTT stays withdrawn there and that is not a gap to
+//   be filled. A footswitch plugged into the K4 itself is unaffected.
+//
+//   The MIDI variant differs: MoMIDI note 31 is a note of its own, so it can key PTT in voice modes
+//   without any ambiguity about the dit lever. That is off by default and lives on
+//   DevicePttController (not this class), which applies hardware/pttgate.h. Asked for in #208 by
+//   the device's maker. The keyer still sees note 31 like every other note, because it counts its
+//   deltas from the previous one.
 //
 // Verification (before a release)
 // -------------------------------

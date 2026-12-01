@@ -14,13 +14,52 @@ namespace {
 // WHY 1 s: the serial worker sees its stop request within one 1 ms poll, and prepareShutdown() has
 // already closed a MIDI port before the join. The rest is closing the port handle.
 constexpr std::chrono::milliseconds kWorkerStopTimeout{1000};
+// MoMIDI note 31 is the PTT input (notes 20/21 are the paddle levers, 30 a straight key).
+constexpr int kMidiPttNote = 31;
 } // namespace
 
 HalikeyDevice::HalikeyDevice(int deviceType, QObject *parent)
-    : QObject(parent), m_midiSink(std::make_shared<HaliKeyMidiSink>()), m_deviceType(deviceType) {}
+    : QObject(parent), m_midiSink(std::make_shared<HaliKeyMidiSink>()), m_deviceType(deviceType),
+      m_pttWake(new ThreadWake(this)) {
+    connect(m_pttWake, &ThreadWake::woken, this, &HalikeyDevice::drainPttContacts);
+}
 
 void HalikeyDevice::setMidiSink(std::function<void(int, int, int, double)> sink) {
-    m_midiSink->set(std::move(sink));
+    m_keyerMidiSink = std::move(sink);
+    // WHY the device wraps the caller's sink instead of handing it to the worker directly: note 31
+    // is this device's PTT input, and a worker reports while something else decides
+    // (src/hardware/README.md). Every message still reaches the keyer, mapped or not, because it
+    // counts its deltas from the previous note.
+    m_midiSink->set([this](int status, int note, int velocity, double deltaTime) {
+        if (note == kMidiPttNote && (status == 0x90 || status == 0x80)) {
+            // WHY 0x90 is a press whatever its velocity: only 0x80 releases, as the keyer's own
+            // decoding has it. The option is checked here so an unwanted contact costs one atomic
+            // load on RtMidi's real-time thread and nothing else.
+            if (m_pttWanted.load(std::memory_order_acquire))
+                postPttContact(status == 0x90);
+        }
+        if (m_keyerMidiSink)
+            m_keyerMidiSink(status, note, velocity, deltaTime);
+    });
+}
+
+void HalikeyDevice::setPttContactWanted(bool wanted) {
+    m_pttWanted.store(wanted, std::memory_order_release);
+}
+
+void HalikeyDevice::postPttContact(bool pressed) noexcept {
+    if (!m_pttAccepting.load(std::memory_order_acquire))
+        return; // the port is closed, or being closed; a stale press must never key
+    if (m_pttEdges.push(pressed))
+        m_pttWake->wake();
+    // A full ring means 16 unread edges, which a human switch cannot produce; dropping the newest
+    // is right, because the ones already queued include the press this release belongs to.
+}
+
+void HalikeyDevice::drainPttContacts() {
+    bool pressed = false;
+    while (m_pttEdges.pop(pressed))
+        emit pttContactChanged(pressed);
 }
 
 void HalikeyDevice::setStraightKey(bool straight) {
@@ -39,6 +78,7 @@ bool HalikeyDevice::openPort(const QString &portName) {
     closePort();
 
     m_portName = portName;
+    m_pttAccepting.store(true, std::memory_order_release);
 
     // Create worker based on injected device type (0 = V1.4, 1 = MIDI)
     if (m_deviceType == 1) {
@@ -77,6 +117,12 @@ bool HalikeyDevice::openPort(const QString &portName) {
 }
 
 void HalikeyDevice::closePort() {
+    // BEFORE the thread is stopped: a PTT edge posted from here on is dropped rather than queued.
+    // A press delivered after disconnected() would key the transmitter with no release to follow it,
+    // and ThreadShutdown::retire() may DISOWN a stuck thread rather than join it, so "the thread is
+    // gone" is not something this can assume.
+    m_pttAccepting.store(false, std::memory_order_release);
+
     // Disconnect worker signals FIRST — prevent stale queued events
     // from reaching slots after state reset
     if (m_worker) {
@@ -92,6 +138,12 @@ void HalikeyDevice::closePort() {
 
     bool wasConnected = m_connected;
     m_connected = false;
+
+    // Anything the worker published before it stopped is no longer about a port that exists. The
+    // consumer is told the device went away instead, which releases the transmitter.
+    bool stale = false;
+    while (m_pttEdges.pop(stale)) {
+    }
 
     if (wasConnected) {
         emit disconnected();

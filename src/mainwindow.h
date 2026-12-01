@@ -35,6 +35,7 @@ class FeatureMenuController;
 class ModePopupController;
 class HardwareController;
 class CwController;
+class DevicePttController;
 class DxClusterController;
 class KPA1500UiController;
 class CatServer;
@@ -198,6 +199,7 @@ private:
     // Hardware controller (owns KPOD, HaliKey, PaddleKeyer, SidetoneGenerator and their threads)
     HardwareController *m_hardwareController = nullptr;
     CwController *m_cwController = nullptr;
+    DevicePttController *m_devicePttController = nullptr;
 
     // KPA1500 amplifier UI controller (owns the KPA1500Client)
     KPA1500UiController *m_kpa1500UiController = nullptr;
