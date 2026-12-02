@@ -1,6 +1,9 @@
 #ifndef HALIKEYDEVICE_H
 #define HALIKEYDEVICE_H
 
+#include "utils/spscring.h"
+#include "utils/threadwake.h"
+
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -63,6 +66,21 @@ public:
     // Straight key / external keyer on the dit line (serial: 20 ms debounce, dah line ignored).
     void setStraightKey(bool straight);
 
+    /// Whether this transport has a PTT contact of its own. Only the MIDI variant does: on the V1.4
+    /// serial the foot pedal and the dit lever both drive CTS and are indistinguishable on the wire,
+    /// which is why footswitch PTT stays withdrawn there (see controllers/cwcontroller.h).
+    bool supportsPttContact() const { return m_deviceType == 1; }
+
+    // MoMIDI note 31, the HaliKey MIDI's PTT input. Off until asked for, because reporting it costs
+    // a lock-free push and a wake-up on RtMidi's real-time thread and nothing wants it in CW.
+    void setPttContactWanted(bool wanted);
+
+    /// Any thread, including a real-time one: one edge of a PTT contact. Published lock-free and
+    /// re-emitted as pttContactChanged() on this object's thread.
+    // WHY single-producer is safe: only one transport is open at a time, so only one device thread
+    // ever posts here (SpscRing is single-producer by contract).
+    void postPttContact(bool pressed) noexcept QK4_NONBLOCKING;
+
 signals:
     void connected();
     void disconnected();
@@ -72,8 +90,17 @@ signals:
     // worker thread.
     void paddleChanged(bool dah, bool asserted, double deltaTime);
 
+    // A PTT contact on the device closed or opened. Emitted on THIS object's thread, and only for
+    // the port that is open now: closePort() stops accepting and discards anything still queued, so
+    // no press can arrive after disconnected() with no release to follow it. What it means is the
+    // receiver's business — see controllers/devicepttcontroller.h.
+    void pttContactChanged(bool pressed);
+
 private:
+    void drainPttContacts(); // this object's thread, via m_pttWake
+
     std::shared_ptr<HaliKeyMidiSink> m_midiSink;
+    std::function<void(int, int, int, double)> m_keyerMidiSink; // what setMidiSink() was given
     QThread *m_workerThread = nullptr;
     HaliKeyWorkerBase *m_worker = nullptr;
 
@@ -81,6 +108,13 @@ private:
     bool m_connected = false;
     int m_deviceType = 0; // 0 = V1.4 serial, 1 = MIDI. Set via ctor / setDeviceType.
     std::atomic<bool> m_straightKey{false};
+
+    // The PTT contact path. A real-time thread may not emit a queued signal (CONVENTIONS Rule 16),
+    // so an edge is pushed here and the owning thread is poked through ThreadWake.
+    SpscRing<bool, 16> m_pttEdges;
+    ThreadWake *m_pttWake = nullptr;         // child of this object, on its thread
+    std::atomic<bool> m_pttWanted{false};    // the operator's option, via setPttContactWanted
+    std::atomic<bool> m_pttAccepting{false}; // false between closePort() and the next openPort()
 };
 
 #endif // HALIKEYDEVICE_H

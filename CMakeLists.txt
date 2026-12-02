@@ -155,12 +155,14 @@ set(SOURCES
     src/controllers/memorybuttonscontroller.cpp
     src/controllers/cwcontroller.cpp
     src/controllers/transmitcontroller.cpp
+    src/controllers/devicepttcontroller.cpp
     src/network/tcpclient.cpp
     src/network/pingtracker.cpp
     src/network/kzegress.cpp
     src/utils/rtscheduling.cpp
     src/utils/rtsemaphore.cpp
     src/utils/threadshutdown.cpp
+    src/utils/threadwake.cpp
     src/network/protocol.cpp
     src/network/networkmetrics.cpp
     src/network/kpa1500client.cpp
@@ -345,6 +347,7 @@ set(HEADERS
     src/controllers/rightsidecontroller.h
     src/controllers/memorybuttonscontroller.h
     src/controllers/cwcontroller.h
+    src/controllers/devicepttcontroller.h
     src/network/tcpclient.h
     src/network/pingtracker.h
     src/network/kzegress.h
@@ -352,6 +355,7 @@ set(HEADERS
     src/utils/rtscheduling.h
     src/utils/rtsemaphore.h
     src/utils/threadshutdown.h
+    src/utils/threadwake.h
     src/utils/panelscale.h
     src/utils/spscring.h
     src/network/protocol.h
@@ -469,6 +473,7 @@ set(HEADERS
     src/hardware/paddlekeyer.h
     src/hardware/keyertiming.h
     src/hardware/cwgate.h
+    src/hardware/pttgate.h
     src/hardware/keyerruntime.h
     src/hardware/seriallinepoller.h
 )

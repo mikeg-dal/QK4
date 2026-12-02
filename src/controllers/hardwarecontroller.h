@@ -71,7 +71,7 @@ public:
     void shutdownDevices();
 
 private:
-    /// "HaliKey V1.4" or "HaliKey MIDI", matching the Options dropdown, so a notification and the
+    /// "HaliKey Serial" or "HaliKey MIDI", matching the Options dropdown, so a notification and the
     /// settings page can never disagree about what the operator's device is called.
     QString halikeyName() const;
     // Logs, once each, the scheduling class the real-time CW threads asked for and got. They

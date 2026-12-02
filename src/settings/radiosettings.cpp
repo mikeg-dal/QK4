@@ -742,6 +742,18 @@ void RadioSettings::setHalikeyStraightKey(bool straight) {
     }
 }
 
+bool RadioSettings::halikeyPtt() const {
+    return m_halikeyPtt;
+}
+
+void RadioSettings::setHalikeyPtt(bool enabled) {
+    if (m_halikeyPtt != enabled) {
+        m_halikeyPtt = enabled;
+        save();
+        emit halikeyPttChanged(enabled);
+    }
+}
+
 int RadioSettings::halikeyDitMemoryDelay() const {
     return m_halikeyDitMemoryDelay;
 }
@@ -1000,6 +1012,7 @@ void RadioSettings::load() {
     m_sidetoneVolume = percent(storedInt(m_settings.value("halikey/sidetoneVolume"), 30));
     m_halikeyKeyerMode = halikeyKeyerModeIndex(storedInt(m_settings.value("halikey/keyerMode"), 0));
     m_halikeyStraightKey = m_settings.value("halikey/straightKey", false).toBool();
+    m_halikeyPtt = m_settings.value("halikey/ptt", false).toBool();
     m_halikeyDitMemoryDelay = percent(storedInt(m_settings.value("halikey/ditMemoryDelay"), 33));
     m_halikeyMuteRadioMonitor = m_settings.value("halikey/muteRadioMonitor", false).toBool();
 
@@ -1121,6 +1134,7 @@ void RadioSettings::save() {
     m_settings.setValue("halikey/sidetoneVolume", m_sidetoneVolume);
     m_settings.setValue("halikey/keyerMode", m_halikeyKeyerMode);
     m_settings.setValue("halikey/straightKey", m_halikeyStraightKey);
+    m_settings.setValue("halikey/ptt", m_halikeyPtt);
     m_settings.setValue("halikey/ditMemoryDelay", m_halikeyDitMemoryDelay);
     m_settings.setValue("halikey/muteRadioMonitor", m_halikeyMuteRadioMonitor);
 
