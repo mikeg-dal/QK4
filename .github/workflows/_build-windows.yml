@@ -87,11 +87,50 @@ jobs:
       - name: Setup vcpkg
         # Fetch first so the builtin-baseline commit in vcpkg.json is always
         # present even when the runner image's vcpkg checkout is older.
+        #
+        # WHY both network steps retry: bootstrap-vcpkg.bat downloads vcpkg.exe from GitHub's
+        # release CDN on EVERY run, not only when the image is stale — the runner's bundled copy
+        # never satisfies scripts/vcpkg-tool-metadata.txt, so a successful log carries the same
+        # "Downloading ... done." line as a failed one. That puts one unretried HTTP GET ahead of
+        # every Windows build, and this file is the shared builder, so it is ahead of every
+        # ci-packaging, build-signed and release run too.
+        #
+        # It bit twice on 2026-12-01 with "server returned HTTP status: 618" — not a real status
+        # code, so an edge fault we cannot detect or influence. Builds succeeded on their first
+        # attempt immediately before, BETWEEN and after the two failures, so the fault is
+        # per-request rather than a window-wide outage and a second attempt recovers it. A
+        # sustained outage still fails, which is fine: actions/checkout and the action downloads
+        # would die before this step is ever reached.
+        #
+        # Same shape as the hdiutil retry in _build-macos.yml. $LASTEXITCODE is the right test
+        # because $PSNativeCommandUseErrorActionPreference defaults to false in PowerShell 7, so a
+        # non-zero exit from the .bat does not throw past the check even under
+        # $ErrorActionPreference = 'stop'.
         run: |
           New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
           cd C:\vcpkg
-          git fetch origin
-          .\bootstrap-vcpkg.bat
+
+          foreach ($attempt in 1..3) {
+              git fetch origin
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($attempt -eq 3) { Write-Error "git fetch failed after 3 attempts"; exit 1 }
+              Write-Host "git fetch attempt $attempt failed, retrying in 5s..."
+              Start-Sleep -Seconds 5
+          }
+
+          foreach ($attempt in 1..3) {
+              .\bootstrap-vcpkg.bat
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($attempt -eq 3) { Write-Error "bootstrap-vcpkg failed after 3 attempts"; exit 1 }
+              Write-Host "bootstrap-vcpkg attempt $attempt failed, retrying in 10s..."
+              Start-Sleep -Seconds 10
+          }
+
+          # WHY a usability check and not trust in the exit code: a bootstrap that leaves no working
+          # tool otherwise surfaces in Configure CMake, where it reads as a CMake or toolchain-file
+          # problem rather than a failed download.
+          .\vcpkg.exe version
+          if ($LASTEXITCODE -ne 0) { Write-Error "vcpkg.exe is not usable after bootstrap"; exit 1 }
 
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
