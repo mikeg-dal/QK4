@@ -66,6 +66,9 @@ middle clicks across all seven controls, plus right-clicks on REC/STORE/RCL. The
 commands, including the absence of an extra tap after a right-click, and the STORE/RCL signals.
 It isolates QK4 settings in a temporary directory and checks that the native profile is unchanged.
 
+Four additional M1–M4 right-click cases verify the native repeat/hold mapping introduced in #188
+(SW162–SW165), bringing the total to 21 button/gesture pairs.
+
 ```bash
 cmake --build build --target test_memorybuttons
 ctest --test-dir build -R '^MemoryButtonsTests$' --output-on-failure

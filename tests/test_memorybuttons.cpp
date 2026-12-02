@@ -105,6 +105,10 @@ private slots:
             QTest::newRow(qPrintable(names[buttonIndex] + "-right"))
                 << buttonIndex << int(Qt::RightButton) << alternate[i];
         }
+        QTest::newRow("M1-right") << 0 << int(Qt::RightButton) << QString("SW162;");
+        QTest::newRow("M2-right") << 1 << int(Qt::RightButton) << QString("SW163;");
+        QTest::newRow("M3-right") << 2 << int(Qt::RightButton) << QString("SW164;");
+        QTest::newRow("M4-right") << 3 << int(Qt::RightButton) << QString("SW165;");
     }
 
     void mouseActionsSendOnlyTheirMappedCommand() {
