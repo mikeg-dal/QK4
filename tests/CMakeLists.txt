@@ -447,6 +447,28 @@ target_include_directories(test_tcpclient PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tcpclient Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME TcpClientTests COMMAND test_tcpclient)
 
+# The concrete connection owns its I/O thread; a loopback radio observes the button commands.
+add_executable(test_memorybuttons test_memorybuttons.cpp
+    ${CMAKE_SOURCE_DIR}/src/controllers/memorybuttonscontroller.cpp
+    ${CMAKE_SOURCE_DIR}/src/controllers/connectioncontroller.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/tcpclient.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/networkmetrics.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/pingtracker.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/kzegress.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/rtscheduling.cpp)
+target_include_directories(test_memorybuttons PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_memorybuttons qk4_test_common Qt6::Core Qt6::Widgets Qt6::Network Qt6::Test)
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(test_memorybuttons PRIVATE ${CMAKE_SOURCE_DIR}/src/utils/rtscheduling_mac.mm)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/utils/rtscheduling_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(test_memorybuttons "-framework Foundation")
+elseif(WIN32)
+    target_link_libraries(test_memorybuttons avrt)
+endif()
+add_test(NAME MemoryButtonsTests COMMAND test_memorybuttons)
+set_tests_properties(MemoryButtonsTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # PING/PONG round-trip bookkeeping: pure, no socket.
 add_executable(test_pingtracker test_pingtracker.cpp ${CMAKE_SOURCE_DIR}/src/network/pingtracker.cpp)
 target_include_directories(test_pingtracker PRIVATE ${CMAKE_SOURCE_DIR}/src)
