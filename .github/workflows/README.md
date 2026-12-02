@@ -75,6 +75,21 @@ local run does exactly what CI does:
   symlinks intact, strict codesign, no library or run path outside the bundle except the OS's own,
   and `QK4 --tls-self-check` passing with libssl loaded from inside the bundle.
 
+## Windows packaging
+
+`_build-windows.yml` builds with vcpkg (`vcpkg.json`) and the same official Qt. Two gates run on the
+packaged output, and both exist because the failure they catch ships silently:
+
+- The Qt OpenSSL TLS backend plugin is copied in and then asserted present. windeployqt omits it
+  when it cannot find OpenSSL, and Qt falls back to Schannel, which has no TLS-PSK ciphersuites at
+  all, so the K4's port-9204 handshake can never complete.
+- `scripts/check-shader-precompile.ps1 -BuildDir build` asserts every baked `.qsb` holds DirectX
+  bytecode (`DXBC 50`), not HLSL source. `qsb` reports a failed `fxc` compile, stores the source
+  instead, and exits 0; the DirectX backend then fails the same compile at run time and the widget
+  draws nothing. A blank panadapter waterfall shipped that way for three weeks with every job green
+  (#210). Windows only — Qt passes qsb's `-c` flag only when the build host is Windows, so HLSL
+  source in a `.qsb` is correct on macOS and Linux.
+
 ## Qt version
 
 Every runner builds with the one exact Qt in `.github/qt-version`. A workflow reads it after checkout:

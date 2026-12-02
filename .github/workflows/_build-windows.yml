@@ -107,6 +107,14 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Verify shader precompile
+        # WHY a gate here and not trust in the build's exit code: qsb reports a failed fxc compile,
+        # stores the HLSL SOURCE instead of DXBC, and still exits 0. The DirectX backend then fails
+        # the same compile at run time and the widget draws nothing - a blank waterfall shipped that
+        # way for three weeks with every job green (#210). Windows only: Qt passes qsb's -c flag
+        # only when the host is Windows.
+        run: ./scripts/check-shader-precompile.ps1 -BuildDir build
+
       - name: Create release package
         run: |
           mkdir QK4-windows
