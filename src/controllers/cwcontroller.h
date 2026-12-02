@@ -75,17 +75,22 @@ class KpodPlusDevice;
 //   6. The link is never gated: a KZU closing an open KZD must always reach the K4. Suppression
 //      is the inhibit's job, upstream of the keyer.
 //
-// Footswitch PTT: still withdrawn on the V1.4 serial, deliberately
-// ----------------------------------------------------------------
-//   This class keys PTT from nothing. On V1.4 the pedal and the dit lever both drive CTS and are
-//   indistinguishable on the wire, so footswitch PTT stays withdrawn there and that is not a gap to
-//   be filled. A footswitch plugged into the K4 itself is unaffected.
+// PTT from the key or pedal: not this class's job
+// -----------------------------------------------
+//   This class keys PTT from nothing. On both transports the device's contact can key PTT in a
+//   voice mode, off by default, and that lives on DevicePttController (not this class), which
+//   applies hardware/pttgate.h. Asked for in #208 by the device's maker.
 //
-//   The MIDI variant differs: MoMIDI note 31 is a note of its own, so it can key PTT in voice modes
-//   without any ambiguity about the dit lever. That is off by default and lives on
-//   DevicePttController (not this class), which applies hardware/pttgate.h. Asked for in #208 by
-//   the device's maker. The keyer still sees note 31 like every other note, because it counts its
-//   deltas from the previous one.
+//   The rule is his: one contact means CW in CW and PTT in a voice mode, and the receiving software
+//   decides which. On MIDI he sends note 31 alongside the lever's note 20, so the two are already
+//   separate messages. On the serial device there is only CTS, shared by the pedal and the dit
+//   lever — the sharing that withdrew footswitch PTT in `10700c1`. It does not bite under this
+//   rule: in a voice mode the keyer is inhibited (see the inhibit above, and hardware/cwgate.h), so
+//   a CTS closure has no CW meaning left to be confused with. The earlier objection only applied to
+//   the wider feature, where the pedal had to mean PTT while the dit lever still meant CW.
+//
+//   The keyer still sees every MIDI note, mapped or not, because it counts its deltas from the
+//   previous one. A footswitch plugged into the K4 itself is unaffected either way.
 //
 // Verification (before a release)
 // -------------------------------

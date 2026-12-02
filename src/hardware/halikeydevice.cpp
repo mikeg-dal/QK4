@@ -94,6 +94,29 @@ bool HalikeyDevice::openPort(const QString &portName) {
 
     // Straight through, on the worker thread: the keyer stamps the edge on arrival.
     connect(m_worker, &HaliKeyWorkerBase::paddleChanged, this, &HalikeyDevice::paddleChanged, Qt::DirectConnection);
+
+    if (m_deviceType != 1) {
+        // The serial device's PTT contact is the dit line itself. WHY a SECOND connection rather
+        // than a lambda wrapping the one above: that one is the CW keying hot path and is left
+        // byte-for-byte as it was, so nothing here can change an element's timing. The MIDI worker
+        // never emits paddleChanged (it reports through the sink), so this is wired only for serial
+        // and no transport check runs on the worker thread.
+        //
+        // WHY the dit line and not the dah: on this hardware CTS carries the dit lever AND the
+        // pedal, and DCD/DSR carry the dah. The MIDI device behaves the same way — note 31 arrives
+        // with the tip/sleeve contact, never with the ring — so one contact keys PTT on both
+        // transports and the dah lever never does.
+        connect(
+            m_worker, &HaliKeyWorkerBase::paddleChanged, this,
+            [this](bool dah, bool asserted, double) {
+                if (dah)
+                    return;
+                if (!m_pttWanted.load(std::memory_order_acquire))
+                    return;
+                postPttContact(asserted);
+            },
+            Qt::DirectConnection);
+    }
     m_worker->setStraightKey(m_straightKey.load(std::memory_order_acquire));
     connect(m_worker, &HaliKeyWorkerBase::portOpened, this, [this]() {
         qCInfo(lcCwHalikey) << "HaliKey opened on" << m_portName << (m_deviceType == 1 ? "(MIDI)" : "(V1.4 serial)");

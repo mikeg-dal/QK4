@@ -46,7 +46,6 @@ private:
     void startScan(int deviceType);
     void applyCwKeyerPorts(int deviceType, const QStringList &ports);
     void updateCwKeyerDescription();
-    void showPttRows(); // the PTT option, shown only for a device that has a PTT contact
     void showKeyDownDelay(int ms);
     void sendKeyDownDelay();
 

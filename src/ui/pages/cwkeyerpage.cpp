@@ -49,7 +49,6 @@ CwKeyerPage::CwKeyerPage(HalikeyDevice *halikeyDevice, RadioState *radioState, C
             m_halikeyDevice->closePort();
         }
         updateCwKeyerDescription();
-        showPttRows();
         populateCwKeyerPorts();
     });
     OptionsPageLayout::addRow(form, this, "Device Type", m_cwKeyerDeviceTypeCombo);
@@ -112,17 +111,17 @@ CwKeyerPage::CwKeyerPage(HalikeyDevice *halikeyDevice, RadioState *radioState, C
     });
     OptionsPageLayout::addRow(form, this, "Input", inputCombo);
 
-    m_pttCheck = new QCheckBox("Use the PTT input as PTT in voice modes", this);
+    m_pttCheck = new QCheckBox("Use the key or pedal as PTT in voice modes", this);
     m_pttCheck->setStyleSheet(K4Styles::Dialog::checkBox());
     m_pttCheck->setChecked(RadioSettings::instance()->halikeyPtt());
     connect(m_pttCheck, &QCheckBox::toggled, this, [](bool on) { RadioSettings::instance()->setHalikeyPtt(on); });
     form->addRow(QString(), m_pttCheck);
     m_pttHelp = OptionsPageLayout::addFieldHelp(
         form, this,
-        "In USB, LSB, AM and FM, holding the switch transmits with QK4's Audio Input device, as the "
-        "on-screen PTT button does. In CW the keyer has the device and this does nothing. A switch already "
-        "held when you enter a voice mode does not transmit until you release and press it again.");
-    showPttRows();
+        "In USB, LSB, AM and FM, holding the dit lever, key or pedal transmits with QK4's Audio Input "
+        "device, as the on-screen PTT button does. In CW that same contact is the dit lever and this does "
+        "nothing. A contact already held when you enter a voice mode does not transmit until you release "
+        "and press it again.");
 
     auto *ditMemSlider = new QSlider(Qt::Horizontal, this);
     ditMemSlider->setRange(0, 100);
@@ -341,18 +340,6 @@ void CwKeyerPage::updateCwKeyerDescription() {
                                     "\"HaliKey Serial\" covers every v1 device, including the ones labelled "
                                     "V1.4 or sealed in heat-shrink.");
     }
-}
-
-void CwKeyerPage::showPttRows() {
-    // Also reached from the device-type combo, which is built before these rows are.
-    if (!m_pttCheck || !m_pttHelp)
-        return;
-    // WHY the MIDI variant only: on the V1.4 serial the foot pedal and the dit lever both drive CTS
-    // and are indistinguishable on the wire, so footswitch PTT stays withdrawn there (#208,
-    // controllers/cwcontroller.h). MoMIDI note 31 is a note of its own.
-    const bool hasPttContact = m_cwKeyerDeviceTypeCombo->currentData().toInt() == HaliKeyPortScan::kMidiType;
-    m_pttCheck->setVisible(hasPttContact);
-    m_pttHelp->setVisible(hasPttContact);
 }
 
 void CwKeyerPage::onCwKeyerRefreshClicked() {

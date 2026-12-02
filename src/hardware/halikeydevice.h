@@ -66,13 +66,17 @@ public:
     // Straight key / external keyer on the dit line (serial: 20 ms debounce, dah line ignored).
     void setStraightKey(bool straight);
 
-    /// Whether this transport has a PTT contact of its own. Only the MIDI variant does: on the V1.4
-    /// serial the foot pedal and the dit lever both drive CTS and are indistinguishable on the wire,
-    /// which is why footswitch PTT stays withdrawn there (see controllers/cwcontroller.h).
-    bool supportsPttContact() const { return m_deviceType == 1; }
+    /// Whether this transport has a PTT contact. Both do, by the device maker's rule (#208): one
+    /// contact means CW in CW and PTT in a voice mode, and the receiving software decides which.
+    /// MIDI reports it as a note of its own (31) alongside the lever's note 20; the serial device
+    /// has only the CTS line, which the pedal and the dit lever share. That sharing is not an
+    /// ambiguity here: in a voice mode the keyer is inhibited (hardware/cwgate.h), so a CTS closure
+    /// has no CW meaning left to confuse it with. See controllers/cwcontroller.h.
+    bool supportsPttContact() const { return true; }
 
-    // MoMIDI note 31, the HaliKey MIDI's PTT input. Off until asked for, because reporting it costs
-    // a lock-free push and a wake-up on RtMidi's real-time thread and nothing wants it in CW.
+    // The device's PTT contact: MoMIDI note 31, or the serial CTS line. Off until asked for,
+    // because reporting it costs a lock-free push and a wake-up on a real-time thread and nothing
+    // wants it in CW.
     void setPttContactWanted(bool wanted);
 
     /// Any thread, including a real-time one: one edge of a PTT contact. Published lock-free and

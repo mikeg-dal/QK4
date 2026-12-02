@@ -15,14 +15,17 @@ class TransmitController;
 // DevicePttController — a PTT contact on a CW interface as push-to-talk
 // =============================================================================
 //
-// The HaliKey MIDI's PTT input (MoMIDI note 31) keys the transmitter while held, in voice modes,
-// streaming QK4's Audio Input exactly as the on-screen PTT button does. Asked for in #208 by the
-// device's own maker. Off by default.
+// The CW interface's own contact keys the transmitter while held, in voice modes, streaming QK4's
+// Audio Input exactly as the on-screen PTT button does. Asked for in #208 by the device's own
+// maker. Off by default.
 //
-// WHY only the MIDI variant: on the V1.4 serial the foot pedal and the dit lever both drive CTS and
-// cannot be told apart, which is why `10700c1` withdrew footswitch PTT and why it stays withdrawn
-// there. Note 31 is a distinct note, so the ambiguity does not exist on MIDI. The device answers
-// `supportsPttContact()`; this class does not know about transports.
+// His rule, and the reason this works on both transports: one contact means CW in CW and PTT in a
+// voice mode, and the receiving software decides which. On MIDI he sends note 31 alongside the
+// lever's note 20. On the serial device there is only CTS, shared by the pedal and the dit lever —
+// the sharing that made `10700c1` withdraw footswitch PTT. Under this rule it is not an ambiguity:
+// in a voice mode the keyer is inhibited (hardware/cwgate.h), so a CTS closure has no CW meaning
+// left to be confused with. The device answers `supportsPttContact()`; this class does not know
+// about transports.
 //
 // The rule is PttGate (hardware/pttgate.h) and nothing here repeats it. In particular keying is an
 // EDGE: a switch already held when voice mode is entered, or when the option is turned on, does
