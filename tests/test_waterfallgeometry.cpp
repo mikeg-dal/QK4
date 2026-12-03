@@ -51,7 +51,8 @@ private slots:
     void foldKeepsEachBinsPeak();
 
     // Resolution independence: the same setting must look the same on every display.
-    void fastStepsAreLogicalPixelsSoMotionMatchesAcrossDisplays();
+    void fastStepsAreMultiplesOfFillOnEveryDisplay();
+    void theLadderRampsByTheSameFactorOnEveryDisplay();
     void fillStaysOneRowPerPhysicalPixelOnEveryDisplay();
     void speedLadderShortensForAShortWindow();
     void aWithdrawnLevelStillDrawsAndIsNeverRewritten();
@@ -283,15 +284,17 @@ void TestWaterfallGeometry::fractionalScaledModeCountsPanelPixelsNotFramebufferO
     // A whole factor is unchanged by the switch to a real-valued ratio.
     QCOMPARE(visibleRowsFor(554.4f, 2048, 64, 2.0), visibleRowsFor(554.4f, 2048, 64, 2));
 
-    // A fast level is still logical pixels, so it scales by dpr over the panel ratio: at dpr 2 on
-    // this panel the fastest level's 1.5 logical pixels are 1.5 * 2/1.567 = 1.91 panel pixels.
-    QVERIFY(std::abs(physicalRowHeightFor(SpeedLevelMax, 2.0, ratio) -
-                     SpeedLevels[std::size_t(SpeedLevelMax - 1)].rowHeight * 2.0f / float(ratio)) < 1e-4f);
-    // And at dpr 1 on this panel a logical pixel is SMALLER than a panel pixel, so level 4 cannot
-    // deliver its nominal height, clamps to Fill's, and is withdrawn rather than drawing Fill's
-    // picture under another number.
-    QCOMPARE(physicalRowHeightFor(4, 1.0, ratio), 1.0f);
-    QVERIFY(!speedLevelFits(4, 800, 64, 1.0, ratio));
+    // A fast level is PANEL pixels, so a scaled mode cannot move it: the rate is the table's number
+    // here exactly as on a native panel. While it was logical pixels this mode made the fastest
+    // level 1.91 panel pixels and the step from Fill 1.28x - the uneven ramp Mike photographed.
+    for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
+        const float rows = SpeedLevels[static_cast<std::size_t>(level - 1)].rowHeight;
+        QVERIFY(std::abs(physicalRowHeightFor(level, 2.0, ratio) - rows) < 1e-4f);
+        QVERIFY(std::abs(physicalRowHeightFor(level, 1.0, ratio) - rows) < 1e-4f);
+        // And so it is a real step above Fill on this mode too, never withdrawn for collapsing into
+        // it - which is what a logical pixel smaller than a panel pixel used to cause.
+        QVERIFY(speedLevelFits(level, 800, 64, 1.0, ratio));
+    }
 }
 
 // The defect: at one device pixel per row under a 2:1 downscale, each physical pixel is two rows
@@ -586,16 +589,19 @@ void TestWaterfallGeometry::speedStepsAndLabels() {
     QCOMPARE(SpeedLevelFill, 3);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].framesPerRow, 1);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].unit, RowUnit::PanelPixel);
+    QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].rowHeight, 1.0f);
 
     // Folds below Fill, magnifications above, and they only ever get faster going up.
     for (int level = SpeedLevelMin; level < SpeedLevelFill; ++level)
         QVERIFY(SpeedLevels[static_cast<std::size_t>(level - 1)].framesPerRow > 1);
+    // Above Fill: one frame per row, and panel pixels - every level in the same unit as Fill, so
+    // one press is worth the same factor on every display (2026-12-03).
     for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
         const SpeedLevel &entry = SpeedLevels[static_cast<std::size_t>(level - 1)];
         QCOMPARE(entry.framesPerRow, 1);
-        QCOMPARE(entry.unit, RowUnit::LogicalPixel);
-        QVERIFY(entry.rowHeight > SpeedLevels[static_cast<std::size_t>(level - 2)].rowHeight ||
-                SpeedLevels[static_cast<std::size_t>(level - 2)].unit == RowUnit::PanelPixel);
+        QCOMPARE(entry.unit, RowUnit::PanelPixel);
+        QVERIFY(entry.rowHeight > SpeedLevels[static_cast<std::size_t>(level - 2)].rowHeight);
+        QVERIFY(entry.rowHeight > 1.0f); // a real step above Fill, on any display
     }
     // Folds get slower going down.
     QVERIFY(SpeedLevels[0].framesPerRow > SpeedLevels[1].framesPerRow);
@@ -677,30 +683,74 @@ void TestWaterfallGeometry::fillStaysOneRowPerPhysicalPixelOnEveryDisplay() {
 // window scrolled at half the speed and held twice the history on a 2x display. Counted in logical
 // pixels, a step covers the same visible distance per frame everywhere - which is what the operator
 // is judging when they pick a speed.
-void TestWaterfallGeometry::fastStepsAreLogicalPixelsSoMotionMatchesAcrossDisplays() {
+void TestWaterfallGeometry::fastStepsAreMultiplesOfFillOnEveryDisplay() {
     using namespace WaterfallGeometry;
+    // The rule that replaced logical pixels on 2026-12-03. A fast level is a multiple of Fill in
+    // PANEL pixels, so its row height is the table's number on every display - no dpr, no panel
+    // ratio, nothing an interface scale can move. That is what makes the step from Fill 2x for
+    // everyone instead of 2.5x for a 1.25 scale and 1.0x (collapsed into Fill) at 1x.
     for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
-        const float logical = SpeedLevels[static_cast<std::size_t>(level - 1)].rowHeight;
-        // One logical pixel is dpr framebuffer pixels; with one framebuffer pixel per panel pixel
-        // that is dpr physical pixels, so the level's physical height scales exactly with dpr.
-        QCOMPARE(physicalRowHeightFor(level, 2.0, 1.0), logical * 2.0f);
-        QVERIFY(std::abs(physicalRowHeightFor(level, 1.5, 1.0) - logical * 1.5f) < 1e-4f);
+        const float rows = SpeedLevels[static_cast<std::size_t>(level - 1)].rowHeight;
+        for (const qreal dpr : {1.0, 1.25, 1.5, 2.0, 2.5, 3.0}) {
+            for (const qreal ratio : {1.0, 6016.0 / 3840.0, 2.0}) {
+                const QByteArray at =
+                    QStringLiteral("level %1 dpr %2 ratio %3").arg(level).arg(dpr).arg(ratio).toUtf8();
+                QVERIFY2(std::abs(physicalRowHeightFor(level, dpr, ratio) - rows) < 1e-4f, at.constData());
+            }
+        }
+        // And it is a whole number of panel pixels, so no level needs the write-time fraction at
+        // all on a 1.0 interface scale - the fraction is there for the scaled modes.
+        QCOMPARE(rows, std::round(rows));
+        QVERIFY(rows > 1.0f); // above Fill by construction: it can never collapse into it
+    }
 
-        // The travel per frame in LOGICAL pixels is what must match across displays, so a window of
-        // the same logical height shows the same seconds on every one of them.
-        const double logicalHeight = 500.0;
-        double firstSeconds = 0.0;
-        for (const qreal dpr : {1.0, 1.25, 1.5, 2.0, 3.0}) {
-            const int physicalRows = static_cast<int>(std::lround(logicalHeight * dpr));
-            const double seconds = secondsOnScreen(physicalRows, level, 15.0, dpr, 1.0);
-            if (firstSeconds == 0.0)
-                firstSeconds = seconds;
-            QVERIFY2(std::abs(seconds - firstSeconds) <= 2.0 / 15.0,
-                     qPrintable(QStringLiteral("level %1 at dpr %2 shows %3 s, not %4 s")
-                                    .arg(level)
-                                    .arg(dpr)
-                                    .arg(seconds)
-                                    .arg(firstSeconds)));
+    // WHAT THIS GIVES UP, stated so it cannot be lost by accident: a level no longer shows the same
+    // seconds on every display density. A denser panel holds more rows, so it holds more history at
+    // the same level - which is exactly what Fill and the folds have always done, and the price of
+    // every level finally behaving alike.
+    const double dense = secondsOnScreen(1000, SpeedLevelMax, 15.0, 2.0, 1.0);
+    const double sparse = secondsOnScreen(500, SpeedLevelMax, 15.0, 1.0, 1.0);
+    QVERIFY(dense > sparse * 1.9); // twice the panel rows, twice the history
+}
+
+// What Mike asked for on 2026-12-03: each press should change the speed by the same factor. The
+// ladder's ratios must therefore be identical on every display - which they could not be while the
+// step from Fill was worth dpr over the panel ratio.
+void TestWaterfallGeometry::theLadderRampsByTheSameFactorOnEveryDisplay() {
+    using namespace WaterfallGeometry;
+    // Rows per frame at each level: a fold writes one row per framesPerRow frames, a fast level
+    // writes rowsPerFrameExact rows per frame.
+    const auto rowsPerFrame = [](const SpeedPlan &plan) {
+        return double(plan.rowsPerFrameExact) / (std::max)(1, plan.framesPerRow);
+    };
+    // The fold side is quantised - only a whole number of frames can be integrated into a row - so
+    // between a 3x fold and Fill the one available stop is 2x, which forces the first step to 1.5x.
+    // Everything from Fill up is 2x. Smoothing that first step would need a 4x fold, which Mike
+    // rejected on 2026-11-26 as nobody's workflow at 2.7 minutes of history.
+    const double wanted[] = {1.5, 2.0, 2.0, 2.0};
+
+    for (const qreal dpr : {1.0, 1.25, 1.5, 2.0, 2.5, 3.0}) {
+        for (const qreal ratio : {1.0, 6016.0 / 3840.0}) {
+            for (const int pixelRows : {541, 693, 1536}) { // 541 is Mike's 60% waterfall
+                double previous = 0.0;
+                int step = 0;
+                for (int level = SpeedLevelMin; level <= SpeedLevelMax; ++level) {
+                    const double speed = rowsPerFrame(speedPlanFor(pixelRows, level, dpr, ratio));
+                    if (previous > 0.0) {
+                        const QByteArray at = QStringLiteral("dpr %1 ratio %2 rows %3 step %4->%5")
+                                                  .arg(dpr)
+                                                  .arg(ratio)
+                                                  .arg(pixelRows)
+                                                  .arg(level - 1)
+                                                  .arg(level)
+                                                  .toUtf8();
+                        QVERIFY2(std::abs(speed / previous - wanted[step]) < 1e-6, at.constData());
+                        ++step;
+                    }
+                    previous = speed;
+                }
+                QCOMPARE(step, 4); // every level present, on every display
+            }
         }
     }
 }
@@ -720,20 +770,22 @@ void TestWaterfallGeometry::speedLadderShortensForAShortWindow() {
     for (int level = SpeedLevelMin; level <= SpeedLevelFill; ++level)
         QVERIFY(speedLevelFits(level, 80, kMinRows, 1.0, 1.0));
 
-    // A 150-pixel waterfall at 1x holds 64 rows at 1.5 logical pixels (100 moments) but not at 2x
-    // scale's 3 (50), so the ladder's top withdraws with the window rather than the display.
-    QVERIFY(speedLevelFits(SpeedLevelMax, 150, kMinRows, 1.0, 1.0));                     // 1.5 px -> 100 moments
-    QVERIFY(!speedLevelFits(SpeedLevelMax, 150, kMinRows, 2.0, 1.0));                    // 3 px -> 50 moments
-    QVERIFY(!speedLevelFits(SpeedLevelMax, 90, kMinRows, 1.0, 1.0));                     // 1.5 px -> 60 moments
-    QCOMPARE(stepSpeedLevel(SpeedLevelMax, +1, 150, kMinRows, 1.0, 1.0), SpeedLevelMax); // stops at the top
-    QCOMPARE(stepSpeedLevel(SpeedLevelFill, -1, 150, kMinRows, 1.0, 1.0), 2);            // folds never withdraw
+    // A 150-pixel waterfall holds 64 moments at 2 rows per frame (75) but not at 4 (37). The verdict
+    // is the WINDOW's now, not the display's: the same height withdraws the same levels at every
+    // dpr, where a logical-pixel ladder withdrew different ones on each.
+    for (const qreal dpr : {1.0, 2.0, 2.5}) {
+        QVERIFY(speedLevelFits(SpeedLevelFill + 1, 150, kMinRows, dpr, 1.0)); // 2 px -> 75 moments
+        QVERIFY(!speedLevelFits(SpeedLevelMax, 150, kMinRows, dpr, 1.0));     // 4 px -> 37 moments
+        QCOMPARE(stepSpeedLevel(SpeedLevelFill + 1, +1, 150, kMinRows, dpr, 1.0), SpeedLevelFill + 1);
+    }
+    QCOMPARE(stepSpeedLevel(SpeedLevelFill, -1, 150, kMinRows, 1.0, 1.0), 2); // folds never withdraw
 
-    // At 1x, one logical pixel IS Fill, so level 4 is withdrawn rather than drawing Fill's picture
-    // under another number. At 2x it is a real step and is offered.
-    QVERIFY(!speedLevelFits(4, 1512, kMinRows, 1.0, 1.0));
-    QVERIFY(speedLevelFits(4, 1512, kMinRows, 2.0, 1.0));
-    QCOMPARE(stepSpeedLevel(SpeedLevelFill, +1, 1512, kMinRows, 1.0, 1.0), 5);
-    QCOMPARE(stepSpeedLevel(SpeedLevelFill, +1, 1512, kMinRows, 2.0, 1.0), 4);
+    // The first fast level is offered on EVERY display now. At 1x it used to be one logical pixel,
+    // which is Fill, so it was withdrawn and a 1x operator lost a rung off the ladder.
+    for (const qreal dpr : {1.0, 1.25, 2.0, 2.5}) {
+        QVERIFY(speedLevelFits(SpeedLevelFill + 1, 1512, kMinRows, dpr, 1.0));
+        QCOMPARE(stepSpeedLevel(SpeedLevelFill, +1, 1512, kMinRows, dpr, 1.0), SpeedLevelFill + 1);
+    }
 
     // Every level the ladder walks onto, at any height and scale, actually leaves a waterfall.
     for (int height = 64; height <= 2047; height += 7) {
@@ -763,7 +815,7 @@ void TestWaterfallGeometry::speedLadderShortensForAShortWindow() {
 void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
     using namespace WaterfallGeometry;
     constexpr int kMinRows = 64;
-    constexpr qreal kDpr = 2.0; // level 4 is 2 panel pixels per row here, level 5 is 3
+    constexpr qreal kDpr = 2.0; // immaterial now: level 4 is 2 panel pixels per row on any display
 
     // Tall enough for the whole ladder: both fast levels are offered and their moments on screen
     // are the height over the row height.
@@ -773,14 +825,14 @@ void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
     QVERIFY(speedLevelFits(4, 1536, kMinRows, kDpr, 1.0));
     QVERIFY(speedLevelFits(5, 1536, kMinRows, kDpr, 1.0));
     QCOMPARE(framesOnScreen(tall4), 768);
-    QCOMPARE(framesOnScreen(tall5), 512);
+    QCOMPARE(framesOnScreen(tall5), 384);
 
     // Short window: neither is offered any more, and both still draw - same row height, fewer
-    // moments. 120 panel pixels holds 60 moments at 2 px and 40 at 3, both under the 64 floor.
+    // moments. 120 panel pixels holds 60 moments at 2 rows per frame and 30 at 4, both under 64.
     QVERIFY(!speedLevelFits(4, 120, kMinRows, kDpr, 1.0));
     QVERIFY(!speedLevelFits(5, 120, kMinRows, kDpr, 1.0));
     const SpeedPlan short5 = speedPlanFor(120, 5, kDpr, 1.0);
-    QCOMPARE(framesOnScreen(short5), 40);
+    QCOMPARE(framesOnScreen(short5), 30);
     QCOMPARE(short5.pixelRowsPerRow, tall5.pixelRowsPerRow);
     QCOMPARE(short5.rowsPerFrameExact, tall5.rowsPerFrameExact); // same row height, fewer moments
     QCOMPARE(short5.framesPerRow, 1);
@@ -974,30 +1026,26 @@ void TestWaterfallGeometry::everyDisplayAndSplitSweep() {
                         QVERIFY2(plan.framesPerRow >= 1 && plan.framesPerRow <= MaxFramesPerRow, qPrintable(at));
                         QVERIFY2(plan.pixelRowsPerRow >= 1.0f, qPrintable(at));
 
-                        // Fill and the folds are panel-native: one row per panel pixel, whatever the
-                        // display. That is Fill's whole point - the sharpest the panel can show.
-                        if (SpeedLevels[static_cast<std::size_t>(level - 1)].unit == RowUnit::PanelPixel) {
-                            QCOMPARE(plan.pixelRowsPerRow, 1.0f);
-                            QCOMPARE(plan.visibleRows, pixelRows);
-                        } else if (speedLevelFits(level, pixelRows, kMinRows, dpr, ratio)) {
+                        // EVERY level is panel-native: one stored row per panel pixel, whatever
+                        // the display and whatever the rate. That was Fill's whole point and is now
+                        // the whole ladder's - the sharpest the panel can show, and nothing left for
+                        // the renderer to re-scale when the level changes.
+                        QCOMPARE(plan.pixelRowsPerRow, 1.0f);
+                        QCOMPARE(plan.visibleRows, pixelRows);
+                        if (level > SpeedLevelFill) {
                             // A fast level is `rowHeight` LOGICAL pixels per frame, so the picture
                             // travels at rowHeight * rate logical pixels a second on every display.
                             // This is the invariant the framebuffer-pixel version broke: the same
                             // window scrolled at half the speed on a 2x panel.
                             //
-                            // Only for levels this display actually offers: where a logical pixel is
-                            // smaller than a panel pixel the level clamps to Fill's height and is
-                            // withdrawn, so it has no nominal speed to keep.
+                            // A fast level travels its table value in PANEL pixels per frame, on
+                            // every display. No dpr, no panel ratio: that independence is what makes
+                            // each press of the key worth the same factor everywhere.
                             const double nominal = SpeedLevels[static_cast<std::size_t>(level - 1)].rowHeight;
-                            const double panelPxPerLogical = ratio > 0.0 ? dpr / ratio : dpr;
-                            // Travel per frame is the drawn height times the rows the frame is
-                            // written into: the SAME distance whether it was bought by duplicating
-                            // or by magnifying, which is the whole point of the mechanism change.
-                            const double logicalPxPerSecond =
-                                plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical * rate;
-                            QVERIFY2(std::abs(logicalPxPerSecond - nominal * rate) < 0.01 * nominal * rate,
-                                     qPrintable(at + QStringLiteral(" travels %1 logical px/s, not %2")
-                                                         .arg(logicalPxPerSecond)
+                            const double panelPxPerSecond = plan.pixelRowsPerRow * plan.rowsPerFrameExact * rate;
+                            QVERIFY2(std::abs(panelPxPerSecond - nominal * rate) < 0.01 * nominal * rate,
+                                     qPrintable(at + QStringLiteral(" travels %1 panel px/s, not %2")
+                                                         .arg(panelPxPerSecond)
                                                          .arg(nominal * rate)));
                         }
 
@@ -1155,33 +1203,30 @@ void TestWaterfallGeometry::duplicationTravelsExactlyAsFarAsMagnification() {
 void TestWaterfallGeometry::duplicationKeepsRowsPanelNativeWhereAWholeNumberFits() {
     using namespace WaterfallGeometry;
     // The property the write-time fraction buys, and the reason the jolt is gone rather than merely
-    // smaller: above Fill a stored row is ONE panel pixel on every display, whatever the interface
-    // scale has made of the row height. Nothing is left for the renderer to scale, so a level change
-    // cannot touch a row already written - and the cubic reconstruction never blends two moments.
+    // smaller: a stored row is ONE panel pixel at every level on every display. Nothing is left for
+    // the renderer to scale, so a level change cannot touch a row already written - and the cubic
+    // reconstruction never blends two moments.
     for (const qreal dpr : {1.0, 1.25, 1.5, 2.0, 2.5, 3.0}) { // 2.5 is Mike's: 2x panel, Auto 1.25
-        for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
-            const float height = physicalRowHeightFor(level, dpr, 1.0);
+        for (int level = SpeedLevelMin; level <= SpeedLevelMax; ++level) {
+            const float rows = SpeedLevels[static_cast<std::size_t>(level - 1)].rowHeight;
             const SpeedPlan plan = speedPlanFor(900, level, dpr, 1.0);
             const QByteArray at = QStringLiteral("dpr %1 level %2").arg(dpr).arg(level).toUtf8();
-            if (height <= 1.001f) {
-                QCOMPARE(plan.rowsPerFrameExact, 1.0f); // it IS Fill here; the key withdraws it
-                continue;
-            }
             QCOMPARE(plan.pixelRowsPerRow, 1.0f); // panel-native: no vertical interpolation at all
             QCOMPARE(plan.visibleRows, 900);      // every pixel row is a real stored row
-            QVERIFY2(std::abs(plan.rowsPerFrameExact - height) < 1e-4f, at.constData());
-            QVERIFY2(plan.rowsPerFrame == int(std::ceil(double(height))), at.constData());
-            QCOMPARE(framesOnScreen(plan), int(900 / height));
+            QVERIFY2(std::abs(plan.rowsPerFrameExact - rows) < 1e-4f, at.constData());
+            QVERIFY2(plan.rowsPerFrame == int(std::ceil(double(rows))), at.constData());
+            QCOMPARE(framesOnScreen(plan), int(900 / rows));
         }
     }
 
-    // Mike's own ladder, 2026-12-03: a 4K panel at DPR 2 with Auto interface scale 1.25, so his
-    // effective ratio is 2.5 and the first two fast levels are 2.5 and 3.75 physical pixels. These
-    // are the exact steps that stretched and squeezed the stored picture while the fraction was
-    // still being applied at draw time.
-    const SpeedPlan his4 = speedPlanFor(900, SpeedLevelFill + 1, 2.5, 1.0);
-    QCOMPARE(his4.pixelRowsPerRow, 1.0f);
-    QCOMPARE(his4.rowsPerFrameExact, 2.5f);
+    // A fractional rate still has to be spendable, because an interface scale can produce one even
+    // though the table's own values are whole. 2.5 rows per frame was Mike's level 4 while the fast
+    // side was measured in logical pixels, and it is the case the write-time fraction was built for.
+    const SpeedPlan fractional = speedPlanFor(900, SpeedLevelFill, 1.0, 1.0);
+    QCOMPARE(fractional.pixelRowsPerRow, 1.0f);
+    QCOMPARE(fractional.rowsPerFrameExact, 1.0f);
+    QCOMPARE(tapSlackRowsFor(2.5f), 5); // ceil(2.5) + the held row + the kernel's own reach
+    QCOMPARE(tapSlackRowsFor(2.0f), 3); // a whole rate holds nothing back
 }
 
 // A fractional rate is spent by writing an extra row every few frames. Over any run of frames the

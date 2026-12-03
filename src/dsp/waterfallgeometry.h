@@ -95,10 +95,19 @@ struct SpeedLevel {
 // already two minutes - long enough to watch eight FT8 cycles or a band opening, which is a real
 // propagation view. 4x was 2.7 minutes, which is nobody's workflow (Mike, 2026-11-26).
 //
-// WHY the fast side starts at one logical pixel rather than two: Fill is one PANEL pixel, so on a 2x
-// display a two-logical-pixel level is four times Fill, and everything between 41 s and 10 s was
-// unreachable - the range an operator actually watches. One logical pixel halves that first jump,
-// and on a 1x display it IS Fill, so it withdraws itself there.
+// WHY the fast side is panel pixels and not logical ones (Mike, 2026-12-03, reversing 2026-11-26).
+// Logical pixels kept a level's seconds constant across display densities, but it made the step from
+// Fill worth dpr/panelRatio - 2.5x on a 1.25 interface scale, 2.0x on a plain Retina, and 1.0x on a
+// 1x display, where the level collapsed into Fill and had to be withdrawn. So the one knob an
+// operator presses changed by a different factor on every machine, and the ramp read as uneven. As
+// multiples of Fill the steps are 2x everywhere, no level can collapse into Fill, and all five
+// finally behave alike - Fill and the folds were always panel-based. What this gives up is that a
+// denser panel now scrolls levels 4-5 slower in apparent terms and holds more history, exactly as it
+// already did at Fill.
+//
+// It is only expressible at all because the fractional part of a rate is now spent by writing an
+// extra row every few frames (nextRowAdvance). While it was spent by drawing a taller row, a rate
+// had to be close to a whole number of pixels or the picture visibly re-scaled on every level change.
 //
 // WHY it stops at five (Mike, 2026-12-03). The ladder ran to ten, and the five above this covered
 // 10 s down to under 2 s of history - faster than anything that can be read, and five more presses
@@ -106,11 +115,11 @@ struct SpeedLevel {
 // actually moves between. A saved level above five lands on Fill, the same as any other value this
 // table does not define (clampSpeedLevel).
 inline constexpr std::array<SpeedLevel, 5> SpeedLevels{{
-    {3, RowUnit::PanelPixel, 1.0f},   // 1  slowest
-    {2, RowUnit::PanelPixel, 1.0f},   // 2
-    {1, RowUnit::PanelPixel, 1.0f},   // 3  Fill
-    {1, RowUnit::LogicalPixel, 1.0f}, // 4
-    {1, RowUnit::LogicalPixel, 1.5f}, // 5  fastest
+    {3, RowUnit::PanelPixel, 1.0f}, // 1  slowest
+    {2, RowUnit::PanelPixel, 1.0f}, // 2
+    {1, RowUnit::PanelPixel, 1.0f}, // 3  Fill
+    {1, RowUnit::PanelPixel, 2.0f}, // 4
+    {1, RowUnit::PanelPixel, 4.0f}, // 5  fastest
 }};
 inline constexpr int SpeedLevelMin = 1;
 inline constexpr int SpeedLevelMax = static_cast<int>(SpeedLevels.size());

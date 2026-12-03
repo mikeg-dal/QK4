@@ -141,8 +141,11 @@ bool speedLevelFits(int level, int pixelRows, int minRows, qreal dpr, qreal fram
     if (level < SpeedLevelMin || level > SpeedLevelMax)
         return false;
     const SpeedLevel &entry = SpeedLevels[static_cast<std::size_t>(level - 1)];
-    if (entry.unit == RowUnit::PanelPixel)
-        return true; // Fill and the folds keep every row the height can hold
+    // Fill and the folds keep every row the height can hold, so they fit however short it is. Tested
+    // on what the level DOES, not on its unit: the fast levels are panel-based too now, and keying
+    // this off the unit would have offered every one of them on a window too short to hold them.
+    if (entry.framesPerRow > 1 || entry.rowHeight <= 1.0f)
+        return true;
     if (physicalRowHeightFor(level, dpr, framebufferPerPanel) <= kAboveFill)
         return false; // it would draw Fill's picture under another number
     // Judged on moments, not rows. Under duplication visibleRows stays the full pixel height at
