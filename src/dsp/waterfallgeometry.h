@@ -99,17 +99,18 @@ struct SpeedLevel {
 // display a two-logical-pixel level is four times Fill, and everything between 41 s and 10 s was
 // unreachable - the range an operator actually watches. One logical pixel halves that first jump,
 // and on a 1x display it IS Fill, so it withdraws itself there.
-inline constexpr std::array<SpeedLevel, 10> SpeedLevels{{
+//
+// WHY it stops at five (Mike, 2026-12-03). The ladder ran to ten, and the five above this covered
+// 10 s down to under 2 s of history - faster than anything that can be read, and five more presses
+// to get past. Five levels span roughly two minutes to ten seconds, which is the range an operator
+// actually moves between. A saved level above five lands on Fill, the same as any other value this
+// table does not define (clampSpeedLevel).
+inline constexpr std::array<SpeedLevel, 5> SpeedLevels{{
     {3, RowUnit::PanelPixel, 1.0f},   // 1  slowest
     {2, RowUnit::PanelPixel, 1.0f},   // 2
     {1, RowUnit::PanelPixel, 1.0f},   // 3  Fill
     {1, RowUnit::LogicalPixel, 1.0f}, // 4
-    {1, RowUnit::LogicalPixel, 1.5f}, // 5
-    {1, RowUnit::LogicalPixel, 2.0f}, // 6
-    {1, RowUnit::LogicalPixel, 3.0f}, // 7
-    {1, RowUnit::LogicalPixel, 4.0f}, // 8
-    {1, RowUnit::LogicalPixel, 6.0f}, // 9
-    {1, RowUnit::LogicalPixel, 8.0f}, // 10 fastest
+    {1, RowUnit::LogicalPixel, 1.5f}, // 5  fastest
 }};
 inline constexpr int SpeedLevelMin = 1;
 inline constexpr int SpeedLevelMax = static_cast<int>(SpeedLevels.size());

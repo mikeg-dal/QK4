@@ -209,16 +209,19 @@ private slots:
         s->setWaterfallSpeedLevel(WaterfallGeometry::SpeedLevelFill);
         QSignalSpy changed(s, &RadioSettings::waterfallSpeedChanged);
         QCOMPARE(s->waterfallSpeedLevel(), WaterfallGeometry::SpeedLevelFill);
-        s->setWaterfallSpeedLevel(7);
-        QCOMPARE(s->waterfallSpeedLevel(), 7);
+        // Named off the ladder, not a literal: the ladder was ten levels until 2026-12-03 and a
+        // hard-coded 7 silently became an out-of-range value that clamps to Fill.
+        const int faster = WaterfallGeometry::SpeedLevelFill + 1;
+        s->setWaterfallSpeedLevel(faster);
+        QCOMPARE(s->waterfallSpeedLevel(), faster);
         QCOMPARE(changed.size(), 1);
-        s->setWaterfallSpeedLevel(7);
+        s->setWaterfallSpeedLevel(faster);
         QCOMPARE(changed.size(), 1); // unchanged: not announced
         s->setWaterfallSpeedLevel(WaterfallGeometry::SpeedLevelMin);
         QCOMPARE(s->waterfallSpeedLevel(), WaterfallGeometry::SpeedLevelMin);
         s->setWaterfallSpeedLevel(WaterfallGeometry::SpeedLevelMax);
         QCOMPARE(s->waterfallSpeedLevel(), WaterfallGeometry::SpeedLevelMax);
-        for (const int outside : {0, -3, 11, 30}) {
+        for (const int outside : {0, -3, WaterfallGeometry::SpeedLevelMax + 1, 11, 30}) {
             s->setWaterfallSpeedLevel(outside);
             QCOMPARE(s->waterfallSpeedLevel(), WaterfallGeometry::SpeedLevelFill);
         }

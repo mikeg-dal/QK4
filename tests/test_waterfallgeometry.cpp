@@ -284,8 +284,9 @@ void TestWaterfallGeometry::fractionalScaledModeCountsPanelPixelsNotFramebufferO
     QCOMPARE(visibleRowsFor(554.4f, 2048, 64, 2.0), visibleRowsFor(554.4f, 2048, 64, 2));
 
     // A fast level is still logical pixels, so it scales by dpr over the panel ratio: at dpr 2 on
-    // this panel level 7's three logical pixels are 3 * 2/1.567 = 3.83 panel pixels.
-    QVERIFY(std::abs(physicalRowHeightFor(7, 2.0, ratio) - 3.0f * 2.0f / float(ratio)) < 1e-4f);
+    // this panel the fastest level's 1.5 logical pixels are 1.5 * 2/1.567 = 1.91 panel pixels.
+    QVERIFY(std::abs(physicalRowHeightFor(SpeedLevelMax, 2.0, ratio) -
+                     SpeedLevels[std::size_t(SpeedLevelMax - 1)].rowHeight * 2.0f / float(ratio)) < 1e-4f);
     // And at dpr 1 on this panel a logical pixel is SMALLER than a panel pixel, so level 4 cannot
     // deliver its nominal height, clamps to Fill's, and is withdrawn rather than drawing Fill's
     // picture under another number.
@@ -577,10 +578,12 @@ void TestWaterfallGeometry::speedSecondsFollowHeightAndRate() {
 
 void TestWaterfallGeometry::speedStepsAndLabels() {
     using namespace WaterfallGeometry;
-    // The ladder is ten levels, slowest first, with Fill in the middle of the two folds and the
-    // eight magnifications.
+    // Five levels, slowest first: two folds, Fill, then two faster steps. Trimmed from ten on
+    // 2026-12-03 - the levels above covered 10 s down to under 2 s of history, which is faster than
+    // anything can be read and five more presses to get past.
     QCOMPARE(SpeedLevelMin, 1);
-    QCOMPARE(SpeedLevelMax, 10);
+    QCOMPARE(SpeedLevelMax, 5);
+    QCOMPARE(SpeedLevelFill, 3);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].framesPerRow, 1);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].unit, RowUnit::PanelPixel);
 
@@ -598,7 +601,7 @@ void TestWaterfallGeometry::speedStepsAndLabels() {
     QVERIFY(SpeedLevels[0].framesPerRow > SpeedLevels[1].framesPerRow);
 
     // Anything off the ladder reads as Fill, so an older build's saved value lands somewhere sane.
-    for (const int outside : {0, -1, -4, 11, 30, 120})
+    for (const int outside : {0, -1, -4, 6, 10, 30, 120})
         QCOMPARE(clampSpeedLevel(outside), SpeedLevelFill);
     for (int level = SpeedLevelMin; level <= SpeedLevelMax; ++level)
         QCOMPARE(clampSpeedLevel(level), level);
@@ -717,12 +720,13 @@ void TestWaterfallGeometry::speedLadderShortensForAShortWindow() {
     for (int level = SpeedLevelMin; level <= SpeedLevelFill; ++level)
         QVERIFY(speedLevelFits(level, 80, kMinRows, 1.0, 1.0));
 
-    // A 150-pixel waterfall at 1x cannot hold 64 rows past two logical pixels per row.
-    QVERIFY(speedLevelFits(6, 150, kMinRows, 1.0, 1.0));  // 2 px -> 75 rows
-    QVERIFY(!speedLevelFits(7, 150, kMinRows, 1.0, 1.0)); // 3 px -> 50 rows
-    QVERIFY(!speedLevelFits(10, 150, kMinRows, 1.0, 1.0));
-    QCOMPARE(stepSpeedLevel(6, +1, 150, kMinRows, 1.0, 1.0), 6);              // stops where it fits
-    QCOMPARE(stepSpeedLevel(SpeedLevelFill, -1, 150, kMinRows, 1.0, 1.0), 2); // folds never withdraw
+    // A 150-pixel waterfall at 1x holds 64 rows at 1.5 logical pixels (100 moments) but not at 2x
+    // scale's 3 (50), so the ladder's top withdraws with the window rather than the display.
+    QVERIFY(speedLevelFits(SpeedLevelMax, 150, kMinRows, 1.0, 1.0));                     // 1.5 px -> 100 moments
+    QVERIFY(!speedLevelFits(SpeedLevelMax, 150, kMinRows, 2.0, 1.0));                    // 3 px -> 50 moments
+    QVERIFY(!speedLevelFits(SpeedLevelMax, 90, kMinRows, 1.0, 1.0));                     // 1.5 px -> 60 moments
+    QCOMPARE(stepSpeedLevel(SpeedLevelMax, +1, 150, kMinRows, 1.0, 1.0), SpeedLevelMax); // stops at the top
+    QCOMPARE(stepSpeedLevel(SpeedLevelFill, -1, 150, kMinRows, 1.0, 1.0), 2);            // folds never withdraw
 
     // At 1x, one logical pixel IS Fill, so level 4 is withdrawn rather than drawing Fill's picture
     // under another number. At 2x it is a real step and is offered.
@@ -759,56 +763,56 @@ void TestWaterfallGeometry::speedLadderShortensForAShortWindow() {
 void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
     using namespace WaterfallGeometry;
     constexpr int kMinRows = 64;
-    constexpr qreal kDpr = 2.0; // level 9 is 12 panel pixels per row here, level 10 is 16
+    constexpr qreal kDpr = 2.0; // level 4 is 2 panel pixels per row here, level 5 is 3
 
-    // Tall enough for the whole ladder: both top levels are offered and their rows are the height
-    // over the row height.
+    // Tall enough for the whole ladder: both fast levels are offered and their moments on screen
+    // are the height over the row height.
     // NB speedPlanFor takes the row count FIRST, unlike every other function here.
-    const SpeedPlan tall9 = speedPlanFor(1536, 9, kDpr, 1.0);
-    const SpeedPlan tall10 = speedPlanFor(1536, 10, kDpr, 1.0);
-    QVERIFY(speedLevelFits(9, 1536, kMinRows, kDpr, 1.0));
-    QVERIFY(speedLevelFits(10, 1536, kMinRows, kDpr, 1.0));
-    QCOMPARE(framesOnScreen(tall9), 128);
-    QCOMPARE(framesOnScreen(tall10), 96);
+    const SpeedPlan tall4 = speedPlanFor(1536, 4, kDpr, 1.0);
+    const SpeedPlan tall5 = speedPlanFor(1536, 5, kDpr, 1.0);
+    QVERIFY(speedLevelFits(4, 1536, kMinRows, kDpr, 1.0));
+    QVERIFY(speedLevelFits(5, 1536, kMinRows, kDpr, 1.0));
+    QCOMPARE(framesOnScreen(tall4), 768);
+    QCOMPARE(framesOnScreen(tall5), 512);
 
-    // Short window: neither is offered any more, and both still draw - same row height, fewer rows.
-    QVERIFY(!speedLevelFits(9, 324, kMinRows, kDpr, 1.0));
-    QVERIFY(!speedLevelFits(10, 324, kMinRows, kDpr, 1.0));
-    const SpeedPlan short9 = speedPlanFor(324, 9, kDpr, 1.0);
-    QCOMPARE(framesOnScreen(short9), 27);
-    QCOMPARE(short9.pixelRowsPerRow, tall9.pixelRowsPerRow);
-    QCOMPARE(short9.rowsPerFrameExact, tall9.rowsPerFrameExact); // same row height, fewer moments
-    QCOMPARE(short9.framesPerRow, 1);
+    // Short window: neither is offered any more, and both still draw - same row height, fewer
+    // moments. 120 panel pixels holds 60 moments at 2 px and 40 at 3, both under the 64 floor.
+    QVERIFY(!speedLevelFits(4, 120, kMinRows, kDpr, 1.0));
+    QVERIFY(!speedLevelFits(5, 120, kMinRows, kDpr, 1.0));
+    const SpeedPlan short5 = speedPlanFor(120, 5, kDpr, 1.0);
+    QCOMPARE(framesOnScreen(short5), 40);
+    QCOMPARE(short5.pixelRowsPerRow, tall5.pixelRowsPerRow);
+    QCOMPARE(short5.rowsPerFrameExact, tall5.rowsPerFrameExact); // same row height, fewer moments
+    QCOMPARE(short5.framesPerRow, 1);
 
     // The level itself survives every clamp on the path from disk to the renderer.
-    QCOMPARE(clampSpeedLevel(9), 9);
-    QCOMPARE(clampSpeedLevel(10), 10);
+    QCOMPARE(clampSpeedLevel(4), 4);
+    QCOMPARE(clampSpeedLevel(5), 5);
 
     // The key is one-way while it does not fit: + runs off the top and stays put, - skips every
     // level that does not fit and lands on the first that does.
-    QCOMPARE(stepSpeedLevel(9, +1, 324, kMinRows, kDpr, 1.0), 9);
-    QCOMPARE(stepSpeedLevel(10, +1, 324, kMinRows, kDpr, 1.0), 10);
-    QCOMPARE(stepSpeedLevel(9, -1, 324, kMinRows, kDpr, 1.0), 6); // 8 and 7 are too tall as well
+    QCOMPARE(stepSpeedLevel(4, +1, 120, kMinRows, kDpr, 1.0), 4);
+    QCOMPARE(stepSpeedLevel(5, +1, 120, kMinRows, kDpr, 1.0), 5);
+    QCOMPARE(stepSpeedLevel(5, -1, 120, kMinRows, kDpr, 1.0), SpeedLevelFill); // 4 is too tall as well
 
     // Grow the window back and the level is exactly what it was - no renumbering, no drift.
-    QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).visibleRows, tall9.visibleRows);
-    QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).pixelRowsPerRow, tall9.pixelRowsPerRow);
-    QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).rowsPerFrameExact, tall9.rowsPerFrameExact);
+    QCOMPARE(speedPlanFor(1536, 5, kDpr, 1.0).visibleRows, tall5.visibleRows);
+    QCOMPARE(speedPlanFor(1536, 5, kDpr, 1.0).pixelRowsPerRow, tall5.pixelRowsPerRow);
+    QCOMPARE(speedPlanFor(1536, 5, kDpr, 1.0).rowsPerFrameExact, tall5.rowsPerFrameExact);
 
     // However short the waterfall gets, a withdrawn level still produces a drawable plan: at least
     // two rows, never more rows than pixel rows, and never a row height that drifts with the height.
     for (int height = 2; height <= 2047; height += 7) {
-        for (const int level : {9, 10}) {
+        for (const int level : {4, 5}) {
             const SpeedPlan plan = speedPlanFor(height, level, kDpr, 1.0);
             const QString what = QStringLiteral("level %1 at %2 rows").arg(level).arg(height);
+            const float rowHeight = physicalRowHeightFor(level, kDpr, 1.0);
             QVERIFY2(plan.visibleRows >= MinDrawableRows, qPrintable(what));
             QVERIFY2(plan.visibleRows <= height || height < MinDrawableRows, qPrintable(what));
             // Two distinct moments survive however short it gets: duplication gives up rows for
             // drawn height when the window can no longer hold two frames' worth.
-            QVERIFY2(framesOnScreen(plan) >= MinDrawableRows || height < 2 * MinDrawableRows, qPrintable(what));
-            QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrameExact - physicalRowHeightFor(level, kDpr, 1.0)) <
-                         1e-4f,
-                     qPrintable(what));
+            QVERIFY2(framesOnScreen(plan) >= MinDrawableRows || height < MinDrawableRows * rowHeight, qPrintable(what));
+            QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrameExact - rowHeight) < 1e-4f, qPrintable(what));
         }
     }
 }
