@@ -957,16 +957,37 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
             // residual grew without bound, dragged V back through the whole ring, and the shader's
             // tap clamp pinned every row to one - the waterfall became vertical streaks of a single
             // spectrum (bench, 2026-11-26). At most one row is committed per render, so this is
-            // one advance by construction.
-            m_scrollRowsAdvanced = 1;
+            // one advance by construction - of m_rowsPerFrame rows, which is 1 unless the frame is
+            // being duplicated.
+            //
+            // SPEED above Fill duplicates: the frame just built is copied into the next
+            // m_rowsPerFrame - 1 ring slots, so it covers that many rows of ONE panel pixel instead
+            // of one row drawn that many pixels tall. The height is then a property of the frames as
+            // they are written, not of how the ring is drawn, so changing SPEED leaves every row
+            // already stored exactly where and as tall as it was - the way the folds (levels 1-3)
+            // already behaved, and the lurch Mike reported at every step above 3 on 2026-12-03.
+            const int rows = std::clamp(m_rowsPerFrame, 1, WaterfallGeometry::MaxRowsPerFrame);
+            quint8 *ring = m_waterfallData.data();
+            const quint8 *source = ring + static_cast<qsizetype>(m_waterfallWriteRow) * m_textureWidth;
+            for (int copy = 1; copy < rows; ++copy) {
+                const int slot = (m_waterfallWriteRow + copy) % m_waterfallHistory;
+                std::memcpy(ring + static_cast<qsizetype>(slot) * m_textureWidth, source,
+                            static_cast<size_t>(m_textureWidth));
+                // The copies hold the same capture as the row they came from, so they carry its
+                // tier too. Without this the wrong-scale diagnostic would read 0 Hz for all but
+                // one row in every advance and call the whole history unwindowed.
+                if (slot < m_rowTierSpanHz.size())
+                    m_rowTierSpanHz[slot] = m_waterfallTierSpanHz;
+            }
+            m_scrollRowsAdvanced = rows;
             m_scrollClock.restart();
-            QRhiTextureSubresourceUploadDescription rowUpload(
-                m_waterfallData.constData() + static_cast<qsizetype>(m_waterfallWriteRow) * m_textureWidth,
-                m_textureWidth);
-            rowUpload.setDestinationTopLeft(QPoint(0, m_waterfallWriteRow));
-            rowUpload.setSourceSize(QSize(m_textureWidth, 1));
-            rub->uploadTexture(m_gpu.waterfallTexture.get(), QRhiTextureUploadEntry(0, 0, rowUpload));
-            m_waterfallWriteRow = (m_waterfallWriteRow + 1) % m_waterfallHistory;
+            // The run is contiguous in the texture and in the ring, so it uploads as one block -
+            // unless it crosses the ring's end, which takes a second block for the wrapped tail.
+            const int firstRun = (std::min)(rows, m_waterfallHistory - m_waterfallWriteRow);
+            uploadWaterfallRows(rub, m_waterfallWriteRow, firstRun);
+            if (firstRun < rows)
+                uploadWaterfallRows(rub, 0, rows - firstRun);
+            m_waterfallWriteRow = (m_waterfallWriteRow + rows) % m_waterfallHistory;
         }
     }
 
@@ -984,8 +1005,8 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
     // Exact: the SPEED step is already the whole number the plan used to have to round to, so there
     // is no measured rate in it and no boundary for the plan to hop across.
     m_pixelRows = pixelRows;
-    const WaterfallGeometry::SpeedPlan plan =
-        WaterfallGeometry::speedPlanFor(pixelRows, m_waterfallSpeedLevel, devicePixelRatioF(), m_framebufferPerPanel);
+    const WaterfallGeometry::SpeedPlan plan = WaterfallGeometry::speedPlanFor(
+        pixelRows, m_waterfallSpeedLevel, devicePixelRatioF(), m_framebufferPerPanel, duplicateFramesForSpeed());
     // WHY a row-count change keeps the history, where this once restarted it. Both the pixels and
     // the rows scale with the window, so a row stays at the same distance from the newest whatever
     // the height: growing the window REVEALS older rows and shrinking it hides them, and nothing is
@@ -999,6 +1020,7 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
     m_visibleRows = plan.visibleRows;
     m_framesPerRow = plan.framesPerRow;
     m_pixelRowsPerRow = plan.pixelRowsPerRow;
+    m_rowsPerFrame = plan.rowsPerFrame;
     // Row edges onto the panel's pixel grid. The waterfall's bottom edge is this widget's bottom
     // edge (QRhi viewports are bottom-left), placed in the window's framebuffer: the window's own
     // origin is a whole number of points, so it never shifts the grid; the widget's position inside
@@ -1016,16 +1038,23 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
     // arriving at, so it closes exactly as the next row lands.
     const double msPerRow = m_lineRateHz > 0.0 ? 1000.0 * m_framesPerRow / m_lineRateHz : 0.0;
     const double sinceRow = m_scrollClock.isValid() ? static_cast<double>(m_scrollClock.nsecsElapsed()) / 1e6 : 0.0;
+    // The cap is the whole advance, so duplication's rowsPerFrame rows travel together rather than
+    // being clipped to the two a single-row advance needed. The shader is told the matching slack
+    // just below, and the two must move as one: a residual deeper than the slack pins every tap.
+    const int scrollLagRows = (std::max)(1, m_rowsPerFrame);
     m_waterfallScrollPhase =
-        WaterfallGeometry::scrollPhaseFor(m_scrollRowsAdvanced, m_waterfallHistory, sinceRow, msPerRow);
+        WaterfallGeometry::scrollPhaseFor(m_scrollRowsAdvanced, m_waterfallHistory, sinceRow, msPerRow, scrollLagRows);
     if (m_waterfallScrollPhase == 0.0f)
         m_scrollRowsAdvanced = 0;
 
-    // WHY three rows and not one: both rowShift and the scroll residual sample below the oldest
+    // WHY this slack and not one row: both rowShift and the scroll residual sample below the oldest
     // visible row, and the shader's cubic kernel reaches one row further again. Keeping that slack
-    // off the write head is what stops a row still being built from bleeding into the picture.
+    // off the write head is what stops a row still being built from bleeding into the picture. It is
+    // 3 while a frame is one row, as it always was, and grows with rowsPerFrame when frames are
+    // duplicated, because then a single advance is that many rows deep.
+    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(m_rowsPerFrame);
     if (rowShift != 0.0f || m_waterfallScrollPhase != 0.0f)
-        m_visibleRows = (std::min)(m_visibleRows, m_waterfallHistory - 3);
+        m_visibleRows = (std::min)(m_visibleRows, m_waterfallHistory - (m_waterfallTapSlackRows + 1));
 
     // Keep presenting while the residual closes, so the travel is drawn at the display's cadence
     // rather than only when the next row arrives. Qt: "Calling update() from within render() will
@@ -1082,7 +1111,11 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
                                                      color.colorGain,
                                                      rowShift,
                                                      m_waterfallScrollPhase,
-                                                     binsPerPixel};
+                                                     binsPerPixel,
+                                                     static_cast<float>(m_waterfallTapSlackRows),
+                                                     0.0f,
+                                                     0.0f,
+                                                     0.0f};
     rub->updateDynamicBuffer(m_gpu.waterfallUniformBuffer.get(), 0, sizeof(waterfallUniforms), &waterfallUniforms);
 
     if (!m_currentSpectrum.isEmpty()) {
@@ -1499,6 +1532,30 @@ void PanadapterRhiWidget::updateWaterfallData() {
     }
 }
 
+bool PanadapterRhiWidget::duplicateFramesForSpeed() {
+    // PROTOTYPE ONLY. Duplication is the default so the branch exercises it; QK4_WATERFALL_DUPLICATE=0
+    // restores the magnified rows this branch is being compared against, which lets the two be
+    // judged on the same band minutes apart instead of across a rebuild. Read once: the mechanism
+    // must not change under a running waterfall, because the rows already stored were written for
+    // one of them.
+    static const bool duplicate =
+        qEnvironmentVariable("QK4_WATERFALL_DUPLICATE", QStringLiteral("1")) != QStringLiteral("0");
+    return duplicate;
+}
+
+void PanadapterRhiWidget::uploadWaterfallRows(QRhiResourceUpdateBatch *rub, int firstRow, int count) {
+    if (!rub || count <= 0 || !m_gpu.waterfallTexture || m_textureWidth <= 0)
+        return;
+    // Rows are contiguous in the ring and in the texture, so a run of them is one upload. One byte
+    // per texel (the row holds palette positions), so the byte count is width x rows.
+    QRhiTextureSubresourceUploadDescription upload(m_waterfallData.constData() +
+                                                       static_cast<qsizetype>(firstRow) * m_textureWidth,
+                                                   static_cast<int>(static_cast<qsizetype>(m_textureWidth) * count));
+    upload.setDestinationTopLeft(QPoint(0, firstRow));
+    upload.setSourceSize(QSize(m_textureWidth, count));
+    rub->uploadTexture(m_gpu.waterfallTexture.get(), QRhiTextureUploadEntry(0, 0, upload));
+}
+
 void PanadapterRhiWidget::noteLineCommitted() {
     // WHY measured and smoothed: the K4 grants up to the #FPS asked for, and arrival jitters. A gap
     // over a second is a pause (transmitting, a stall), not the rate.
@@ -1620,9 +1677,12 @@ void PanadapterRhiWidget::logRenderGeometry(const QSize &outputSize) {
     const double secondsOnScreen = WaterfallGeometry::secondsOnScreen(
         m_visibleRows, m_waterfallSpeedLevel, m_lineRateHz, devicePixelRatioF(), m_framebufferPerPanel);
 
-    const char *smoothness = m_pixelRowsPerRow <= 2.0f
-                                 ? "frame-paced"
-                                 : "frame-limited (raise Display FPS in the MENU for a smoother fast step)";
+    // Judged on the travel ONE FRAME buys, not on how tall a row is drawn: under duplication rows
+    // stay one panel pixel at every step, so testing the drawn height would call the fastest step
+    // frame-paced and report nothing.
+    const float pxPerFrame = (std::max)(1.0f, m_pixelRowsPerRow) * static_cast<float>((std::max)(1, m_rowsPerFrame));
+    const char *smoothness =
+        pxPerFrame <= 2.0f ? "frame-paced" : "frame-limited (raise Display FPS in the MENU for a smoother fast step)";
 
     const float visibleBins = m_waterfallTierSpanHz > 0.0f
                                   ? static_cast<float>(m_waterfallTierBinCount) *
@@ -1635,18 +1695,18 @@ void PanadapterRhiWidget::logRenderGeometry(const QSize &outputSize) {
     // rejected what the Homebrew one accepted. One asprintf has no wrapping decision to disagree
     // about, and reads better besides.
     qCDebug(lcSpectrumDiag, "%s",
-            qPrintable(QString::asprintf("GEOMETRY    output %dx%d px  dpr %g  framebuffer/panel %.3f  "
-                                         "devicePxPerRow %d  rowShift %g  spectrumRatio %g  "
-                                         "waterfall %.1f px  rows %d/%d visible/stored  "
-                                         "pxPerRow %.4f (%s)  visibleBins %.0f  pxPerBin %.2f  "
-                                         "SPEED level %d (%.1f s on screen)  lineRate %.2f Hz measured  "
-                                         "pixelRowsPerRow %.2f  framesPerRow %d  scrollPhase %g  "
-                                         "smoothness %s",
-                                         outputSize.width(), outputSize.height(), devicePixelRatioF(),
-                                         m_framebufferPerPanel, m_devicePxPerRow, m_waterfallRowShift, m_spectrumRatio,
-                                         waterfallHeightPx, m_visibleRows, m_waterfallHistory, pxPerRow, verdict,
-                                         visibleBins, pxPerBin, m_waterfallSpeedLevel, secondsOnScreen, m_lineRateHz,
-                                         m_pixelRowsPerRow, m_framesPerRow, m_waterfallScrollPhase, smoothness)));
+            qPrintable(QString::asprintf(
+                "GEOMETRY    output %dx%d px  dpr %g  framebuffer/panel %.3f  "
+                "devicePxPerRow %d  rowShift %g  spectrumRatio %g  "
+                "waterfall %.1f px  rows %d/%d visible/stored  "
+                "pxPerRow %.4f (%s)  visibleBins %.0f  pxPerBin %.2f  "
+                "SPEED level %d (%.1f s on screen)  lineRate %.2f Hz measured  "
+                "pixelRowsPerRow %.2f  framesPerRow %d  rowsPerFrame %d  "
+                "tapSlack %d  scrollPhase %g  smoothness %s",
+                outputSize.width(), outputSize.height(), devicePixelRatioF(), m_framebufferPerPanel, m_devicePxPerRow,
+                m_waterfallRowShift, m_spectrumRatio, waterfallHeightPx, m_visibleRows, m_waterfallHistory, pxPerRow,
+                verdict, visibleBins, pxPerBin, m_waterfallSpeedLevel, secondsOnScreen, m_lineRateHz, m_pixelRowsPerRow,
+                m_framesPerRow, m_rowsPerFrame, m_waterfallTapSlackRows, m_waterfallScrollPhase, smoothness)));
 }
 
 void PanadapterRhiWidget::updateDevicePxPerRow() {
@@ -1813,6 +1873,11 @@ void PanadapterRhiWidget::clear() {
     m_pixelRowsPerRow = 1.0f;
     m_pixelRows = 0;
     m_scrollRowsAdvanced = 0;
+    // One row per frame until the next render's plan says otherwise: the commit path runs before the
+    // plan is applied, so a stale duplication count would write the first frame of the new session
+    // into the old level's number of rows.
+    m_rowsPerFrame = 1;
+    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(1);
     m_waterfallScrollPhase = 0.0f;
     m_scrollClock.invalidate();
     m_waterfallData.fill(0);

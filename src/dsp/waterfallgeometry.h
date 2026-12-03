@@ -115,6 +115,14 @@ inline constexpr int SpeedLevelMin = 1;
 inline constexpr int SpeedLevelMax = static_cast<int>(SpeedLevels.size());
 inline constexpr int SpeedLevelFill = 3;
 inline constexpr int MaxFramesPerRow = 64;
+// The mirror of MaxFramesPerRow on the fast side: ring rows one frame may be duplicated into. The
+// tallest level the table offers is 8 logical pixels, which is 24 physical rows at dpr 3, so this is
+// headroom rather than a limit anyone reaches - it is here so a bad dpr cannot ask for a slack
+// deeper than the ring.
+inline constexpr int MaxRowsPerFrame = 64;
+// Fewest rows any plan may draw: one row is a single colour band, not a waterfall. Duplication is
+// held to it in FRAMES, so it never trades the whole history for a taller row.
+inline constexpr int MinDrawableRows = 2;
 
 // `level` held to the table, with anything unrecognised landing on Fill.
 int clampSpeedLevel(int level);
@@ -137,12 +145,40 @@ struct SpeedPlan {
     int visibleRows = 0;          // rows drawn over the waterfall's height
     int framesPerRow = 1;         // spectrum frames folded into each stored row
     float pixelRowsPerRow = 1.0f; // physical pixel rows each drawn row covers; fractional is fine
+    int rowsPerFrame = 1;         // ring rows WRITTEN per frame; above 1 the frame is duplicated
 };
+
+// Distinct spectrum frames a plan puts on screen: what the operator reads as history, and the
+// quantity a minimum row count is really about. Duplication writes the same frame into several rows,
+// so visibleRows alone stops meaning "moments on screen" once rowsPerFrame is above 1.
+int framesOnScreen(const SpeedPlan &plan);
+
+// Rows of slack the shader must keep below the oldest visible row: the whole of one advance, which
+// the scroll residual may still be holding back, plus one row for the cubic kernel's reach.
+int tapSlackRowsFor(int rowsPerFrame);
 
 // pixelRows is visibleRowsFor's answer for this height (one row per panel pixel). Exact in the sense
 // that matters: nothing here reads a measured frame rate, so the plan cannot hop between two answers
 // as the rate drifts.
-SpeedPlan speedPlanFor(int pixelRows, int level, qreal dpr, qreal framebufferPerPanel);
+//
+// Above Fill there are two ways to make a frame cover more screen, and `allowDuplication` picks
+// between them. Both travel the SAME distance per frame - rowsPerFrame x pixelRowsPerRow is the row
+// height either way - so the ladder's speeds and its seconds on screen are identical. What differs
+// is WHEN the decision is applied:
+//
+//   duplication  writes the frame into `rowsPerFrame` ring rows, each one panel pixel tall. A
+//                write-time choice, so changing level leaves every row already stored untouched -
+//                the new speed feeds in from the newest edge, exactly as the folds (levels 1-3) do.
+//                Rows stay panel-native, so the cubic reconstruction never blends two moments.
+//   magnification draws one row `pixelRowsPerRow` pixels tall. A draw-time choice, so changing level
+//                re-scales the whole ring in one frame - the lurch Mike reported on 2026-12-03 at
+//                every step from 3 upward, and absent from 1-3 because those only change the fold.
+//
+// Duplication can only buy a WHOLE number of rows, so a fractional height (level 5 at dpr 1, 1.5 px)
+// keeps its fraction as magnification: rowsPerFrame takes the integer part and the remainder is
+// drawn. At dpr 2, where every fast level lands on a whole number of physical pixels, duplication
+// covers the ladder outright.
+SpeedPlan speedPlanFor(int pixelRows, int level, qreal dpr, qreal framebufferPerPanel, bool allowDuplication = true);
 
 // Whether `level` is worth offering for a waterfall this tall on this display. A level is withdrawn
 // when it would leave fewer than `minRows` rows - a handful of thick colour bands is not a waterfall
@@ -167,12 +203,19 @@ int stepSpeedLevel(int level, int delta, int pixelRows, int minRows, qreal dpr, 
 // rate has been measured and during a pause, where animating against a guess would be worse than
 // not animating at all.
 //
-// Capped at MaxScrollLagRows because that is all the shader reserves below the oldest visible row.
-// A larger residual drags V past what the tap clamp allows, which pins every tap to one row and
-// draws the whole waterfall as vertical streaks of a single spectrum - seen on the bench on
-// 2026-11-26 when the caller accumulated a row per frame instead of replacing it.
+// Capped at `maxLagRows` because that is all the shader reserves below the oldest visible row. A
+// larger residual drags V past what the tap clamp allows, which pins every tap to one row and draws
+// the whole waterfall as vertical streaks of a single spectrum - seen on the bench on 2026-11-26
+// when the caller accumulated a row per frame instead of replacing it. The cap stays so no caller
+// can do that again; what changed is that a caller which legitimately advances several rows at once
+// (duplication: rowsPerFrame rows per frame) says so, and reserves the matching slack in the shader.
+// Left at the default the behaviour is exactly as it was.
 inline constexpr int MaxScrollLagRows = 2;
-float scrollPhaseFor(int rowsAdvanced, int storedRows, double elapsedMs, double msPerRow);
+// No cap may exceed this, whatever a caller asks for: beyond it the residual would reach back
+// further than any sane ring reserve and the streaks would be back.
+inline constexpr int MaxScrollLagCeiling = MaxRowsPerFrame;
+float scrollPhaseFor(int rowsAdvanced, int storedRows, double elapsedMs, double msPerRow,
+                     int maxLagRows = MaxScrollLagRows);
 
 // Folds one frame's row into the row being built: each byte the larger of the two, so the brightest
 // moment of every bin over the frames survives (bytes are palette positions, rising with dBm).

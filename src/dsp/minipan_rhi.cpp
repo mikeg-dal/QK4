@@ -471,18 +471,14 @@ void MiniPanRhiWidget::render(QRhiCommandBuffer *cb) {
     // colorLow 0 and colorGain 1 pass the texel through: rows store palette positions fixed at
     // capture (WaterfallGeometry::capturedByteFor), as the panadapter's do.
     float scrollOffset = static_cast<float>(m_waterfallWriteRow) / WATERFALL_HISTORY;
-    RhiUtils::WaterfallUniforms waterfallUniforms = {scrollOffset,
-                                                     static_cast<float>(TEXTURE_WIDTH),
-                                                     static_cast<float>(TEXTURE_WIDTH),
-                                                     static_cast<float>(TEXTURE_WIDTH),
-                                                     static_cast<float>(TEXTURE_WIDTH),
-                                                     1.0f,
-                                                     0.0f,
-                                                     0.0f,
-                                                     1.0f,
-                                                     0.0f,
-                                                     0.0f,
-                                                     0.0f};
+    RhiUtils::WaterfallUniforms waterfallUniforms = {
+        scrollOffset, static_cast<float>(TEXTURE_WIDTH), static_cast<float>(TEXTURE_WIDTH),
+        static_cast<float>(TEXTURE_WIDTH), static_cast<float>(TEXTURE_WIDTH), 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+        // storedRows is 0 above, so the V snap and the
+        // tap clamp are both off here: the mini-pan
+        // shows its whole buffer and never scrolls a
+        // partial row. Slack and padding are 0.
+        0.0f, 0.0f, 0.0f, 0.0f};
     rub->updateDynamicBuffer(m_gpu.waterfallUniformBuffer.get(), 0, sizeof(waterfallUniforms), &waterfallUniforms);
 
     // Build spectrum vertices with peak-hold downsampling

@@ -309,6 +309,18 @@ private:
     float m_waterfallScrollPhase = 0.0f;
     int m_framesInRow = 0;
     int m_rowSpecSize = 0; // bins of the frames folded into the row being built
+    // SPEED above Fill, write side: ring rows each frame is duplicated into, so the frame covers
+    // that many rows of one panel pixel rather than one row drawn that many pixels tall. 1 at Fill
+    // and at the folds. WaterfallGeometry::speedPlanFor explains why the choice is made here.
+    int m_rowsPerFrame = 1;
+    // Rows the shader's cubic taps may reach below the oldest visible row. Moves with m_rowsPerFrame
+    // because one advance is that many rows deep; must never be shallower than the scroll residual.
+    int m_waterfallTapSlackRows = 2;
+    // Whether this build duplicates frames or magnifies rows above Fill. PROTOTYPE ONLY: it exists
+    // so the two can be compared on the same signal, and goes away with whichever loses.
+    static bool duplicateFramesForSpeed();
+    // Uploads `count` ring rows starting at `firstRow`; the caller splits a run that wraps the ring.
+    void uploadWaterfallRows(QRhiResourceUpdateBatch *rub, int firstRow, int count);
     // How often frames become rows, measured and smoothed: the K4 may send fewer frames than the
     // #FPS asked for. The plan does not use it - SPEED is a row height, chosen outright - so this is
     // only what the SPEED key's seconds are worked out from.

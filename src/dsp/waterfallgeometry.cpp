@@ -64,31 +64,62 @@ float physicalRowHeightFor(int level, qreal dpr, qreal framebufferPixelsPerPanel
     return static_cast<float>((std::max)(1.0, physical));
 }
 
+int framesOnScreen(const SpeedPlan &plan) {
+    const int perFrame = (std::max)(1, plan.rowsPerFrame);
+    return plan.visibleRows / perFrame;
+}
+
+int tapSlackRowsFor(int rowsPerFrame) {
+    // One advance may still be held back in full by the residual, and the cubic kernel reaches one
+    // row below whatever it lands on. At rowsPerFrame 1 this is the 2 rows the shader always
+    // reserved, so nothing about Fill or the folds changes.
+    return std::clamp(rowsPerFrame, 1, MaxRowsPerFrame) + 1;
+}
+
 double secondsOnScreen(int pixelRows, int level, double lineRateHz, qreal dpr, qreal framebufferPerPanel) {
     if (pixelRows <= 0 || lineRateHz <= 0.0)
         return 0.0;
     const SpeedPlan plan = speedPlanFor(pixelRows, level, dpr, framebufferPerPanel);
-    return static_cast<double>(plan.visibleRows) * plan.framesPerRow / lineRateHz;
+    // Moments on screen, not rows: duplication puts the same frame in several rows, so dividing by
+    // rowsPerFrame is what keeps this answer identical under both mechanisms.
+    return static_cast<double>(framesOnScreen(plan)) * plan.framesPerRow / lineRateHz;
 }
 
-SpeedPlan speedPlanFor(int pixelRows, int level, qreal dpr, qreal framebufferPerPanel) {
+SpeedPlan speedPlanFor(int pixelRows, int level, qreal dpr, qreal framebufferPerPanel, bool allowDuplication) {
     if (pixelRows <= 0)
-        return SpeedPlan{pixelRows, 1, 1.0f};
+        return SpeedPlan{pixelRows, 1, 1.0f, 1};
     const SpeedLevel &entry = levelAt(level);
     if (entry.framesPerRow > 1) {
         // Slower than Fill: still one row per panel pixel, but each row is several frames peak
         // folded together, so the same height holds more history.
-        return SpeedPlan{pixelRows, (std::min)(entry.framesPerRow, MaxFramesPerRow), 1.0f};
+        return SpeedPlan{pixelRows, (std::min)(entry.framesPerRow, MaxFramesPerRow), 1.0f, 1};
     }
     const float height = physicalRowHeightFor(level, dpr, framebufferPerPanel);
     if (height <= kAboveFill)
-        return SpeedPlan{pixelRows, 1, 1.0f};
-    // Faster than Fill: each frame is its own row, drawn `height` physical pixel rows tall. The
-    // height is not rounded to a whole number - the shader's cubic reconstruction takes a continuous
-    // phase, so it does not need one.
+        return SpeedPlan{pixelRows, 1, 1.0f, 1};
+    // Faster than Fill. The frame has to cover `height` physical pixel rows; the only question is
+    // how many of those come from writing the frame more than once (duplication, panel-native rows,
+    // nothing already stored disturbed) and how many from drawing a row taller (magnification, which
+    // re-scales the whole ring the moment the level changes). See the header.
+    //
+    // rowsPerFrame x pixelRowsPerRow == height in both branches, so the travel per frame, the speed
+    // and the seconds on screen are identical whichever is used.
+    // WHY a window too short for two frames gets no duplication. Duplication buys height in whole
+    // rows and then has to divide the rows it drew among the frames in them; below two frames'
+    // worth of height that division floors to one, which is a single colour band. Magnification has
+    // an explicit floor of MinDrawableRows and can draw two rows at any height, so that is what a
+    // window this short uses. (It is not a real setting - every level that reaches it has been
+    // withdrawn from the key - but a withdrawn level still has to produce a drawable plan.)
+    const bool roomForTwoFrames = static_cast<double>(pixelRows) >= MinDrawableRows * static_cast<double>(height);
+    const int rowsPerFrame =
+        allowDuplication && roomForTwoFrames
+            ? std::clamp(static_cast<int>(std::floor(static_cast<double>(height))), 1, MaxRowsPerFrame)
+            : 1;
+    const float drawnHeight = static_cast<float>(static_cast<double>(height) / rowsPerFrame);
     // WHY at least 2 rows: one row would be the whole waterfall in a single colour band.
-    const int rows = (std::max)(2, static_cast<int>(std::lround(static_cast<double>(pixelRows) / height)));
-    return SpeedPlan{(std::min)(rows, pixelRows), 1, height};
+    const int rows =
+        (std::max)(MinDrawableRows, static_cast<int>(std::lround(static_cast<double>(pixelRows) / drawnHeight)));
+    return SpeedPlan{(std::min)(rows, pixelRows), 1, drawnHeight, rowsPerFrame};
 }
 
 bool speedLevelFits(int level, int pixelRows, int minRows, qreal dpr, qreal framebufferPerPanel) {
@@ -99,7 +130,11 @@ bool speedLevelFits(int level, int pixelRows, int minRows, qreal dpr, qreal fram
         return true; // Fill and the folds keep every row the height can hold
     if (physicalRowHeightFor(level, dpr, framebufferPerPanel) <= kAboveFill)
         return false; // it would draw Fill's picture under another number
-    return speedPlanFor(pixelRows, level, dpr, framebufferPerPanel).visibleRows >= minRows;
+    // Judged on moments, not rows. Under duplication visibleRows stays the full pixel height at
+    // every level, so testing it would offer the fastest steps on a window that cannot hold a
+    // waterfall's worth of distinct frames - and the verdict has to stay identical to the
+    // magnification build's, or the ladder would withdraw different levels under each mechanism.
+    return framesOnScreen(speedPlanFor(pixelRows, level, dpr, framebufferPerPanel)) >= minRows;
 }
 
 int stepSpeedLevel(int level, int delta, int pixelRows, int minRows, qreal dpr, qreal framebufferPerPanel) {
@@ -122,11 +157,15 @@ int stepSpeedLevel(int level, int delta, int pixelRows, int minRows, qreal dpr, 
     return current;
 }
 
-float scrollPhaseFor(int rowsAdvanced, int storedRows, double elapsedMs, double msPerRow) {
+float scrollPhaseFor(int rowsAdvanced, int storedRows, double elapsedMs, double msPerRow, int maxLagRows) {
     if (storedRows <= 0 || rowsAdvanced <= 0 || msPerRow <= 0.0)
         return 0.0f;
-    const double rows = (std::min)(rowsAdvanced, MaxScrollLagRows);
-    const double travelled = std::clamp(elapsedMs / msPerRow, 0.0, rows);
+    const int cap = std::clamp(maxLagRows, 1, MaxScrollLagCeiling);
+    const double rows = (std::min)(rowsAdvanced, cap);
+    // Scaled by the whole advance, not counted a row at a time: duplication lands rowsPerFrame rows
+    // at once and the next frame is still one interval away, so all of them have to be travelled
+    // within it. At one row per advance this is arithmetically what it has always been.
+    const double travelled = rows * std::clamp(elapsedMs / msPerRow, 0.0, 1.0);
     const double remaining = rows - travelled;
     // Negative, like rowShiftFor: the ring has already advanced, so V has to be pulled back toward
     // the older rows and released to zero as the interval runs out.

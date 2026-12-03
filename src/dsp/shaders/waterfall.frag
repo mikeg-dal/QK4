@@ -20,6 +20,8 @@ layout(std140, binding = 0) uniform buf {
     float rowShift;         // Rows added to V so row edges land on physical pixels (vertex stage)
     float scrollPhase;      // Sub-row scroll residual added to V, <= 0 (vertex stage)
     float binsPerPixel;     // Bins one column covers; above 1.0 the fragment stage keeps their peak
+    float tapSlackRows;     // Rows the taps may reach below the oldest visible row
+    float pad0, pad1, pad2; // std140 block padding; see RhiUtils::WaterfallUniforms
 };
 
 // The most bins one column may fold together; mirrors SpectrumGeometry::WaterfallMaxBinsPerColumn.
@@ -110,7 +112,13 @@ void main() {
     if (storedRows > 0.0) {
         float firstRow = scrollOffset * storedRows;
         float lastRow = firstRow + visibleFraction * storedRows - 1.0;
-        float oldestTap = firstRow - 2.0;
+        // How far below the oldest visible row the cubic taps may reach: the whole of one ring
+        // advance, which the scroll residual may still be holding back, plus one row for the
+        // kernel itself. Two while a frame is one row; rowsPerFrame + 1 when a frame is duplicated
+        // into several. Clamping shallower than the residual pins every tap to one row and draws
+        // the waterfall as vertical streaks (bench, 2026-11-26), so this must never trail
+        // scrollPhase. 0.0 from an older uniform block means the historical fixed 2.
+        float oldestTap = firstRow - max(tapSlackRows, 2.0);
 
         float logicalTexel = fragTexCoord.y * storedRows - 0.5;
         float base = floor(logicalTexel);
