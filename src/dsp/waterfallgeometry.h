@@ -91,9 +91,12 @@ struct SpeedLevel {
     float rowHeight = 1.0f; // in `unit`s
 };
 
-// Slowest first. WHY it stops at a 3x fold and not 4x: at a 647-row waterfall and 16 Hz, 3x is
-// already two minutes - long enough to watch eight FT8 cycles or a band opening, which is a real
-// propagation view. 4x was 2.7 minutes, which is nobody's workflow (Mike, 2026-11-26).
+// Slowest first, each level exactly twice the speed of the one below it.
+//
+// WHY the slow end is one 2x fold and not a 3x or 4x one. 4x was 2.7 minutes of history and 3x about
+// two, and on the bench both read as too slow to be worth a rung (Mike, 2026-11-26 and 2026-12-03).
+// A 2x fold is around a minute on a typical window, which is still a propagation view - several FT8
+// cycles and the shape of an opening - and it leaves the whole ladder on a single factor.
 //
 // WHY the fast side is panel pixels and not logical ones (Mike, 2026-12-03, reversing 2026-11-26).
 // Logical pixels kept a level's seconds constant across display densities, but it made the step from
@@ -115,15 +118,20 @@ struct SpeedLevel {
 // actually moves between. A saved level above five lands on Fill, the same as any other value this
 // table does not define (clampSpeedLevel).
 inline constexpr std::array<SpeedLevel, 5> SpeedLevels{{
-    {3, RowUnit::PanelPixel, 1.0f}, // 1  slowest
-    {2, RowUnit::PanelPixel, 1.0f}, // 2
-    {1, RowUnit::PanelPixel, 1.0f}, // 3  Fill
-    {1, RowUnit::PanelPixel, 2.0f}, // 4
-    {1, RowUnit::PanelPixel, 4.0f}, // 5  fastest
+    {2, RowUnit::PanelPixel, 1.0f}, // 1  slowest: two frames peak folded into each row
+    {1, RowUnit::PanelPixel, 1.0f}, // 2  Fill
+    {1, RowUnit::PanelPixel, 2.0f}, // 3
+    {1, RowUnit::PanelPixel, 4.0f}, // 4
+    {1, RowUnit::PanelPixel, 8.0f}, // 5  fastest
 }};
 inline constexpr int SpeedLevelMin = 1;
 inline constexpr int SpeedLevelMax = static_cast<int>(SpeedLevels.size());
-inline constexpr int SpeedLevelFill = 3;
+// Fill sits at 2, not in the middle: one fold below and three faster steps above. WHY (Mike,
+// 2026-12-03): with two folds the slowest level was 108 s on his window and still too slow, and the
+// fold side is quantised - only a whole number of frames integrates into a row - so a 3x fold then a
+// 2x one forced a 1.5x first step where every other step was 2x. One fold removes both at once: the
+// ladder becomes an exact doubling at every step, which is what a speed control should feel like.
+inline constexpr int SpeedLevelFill = 2;
 inline constexpr int MaxFramesPerRow = 64;
 // The mirror of MaxFramesPerRow on the fast side: ring rows one frame may be duplicated into. The
 // tallest level the table offers is 8 logical pixels, which is 24 physical rows at dpr 3, so this is
