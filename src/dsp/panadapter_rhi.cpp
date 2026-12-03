@@ -1046,13 +1046,19 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
         WaterfallGeometry::scrollPhaseFor(m_scrollRowsAdvanced, m_waterfallHistory, sinceRow, msPerRow, scrollLagRows);
     if (m_waterfallScrollPhase == 0.0f)
         m_scrollRowsAdvanced = 0;
+    // The ring advances the CEILING of what each frame owes, so it runs up to a row ahead of the
+    // true position. Holding that excess back here is what makes a fractional rate travel evenly:
+    // without it the picture would jump 3 rows then 2 at a 2.5-row level. Always <= 0, like the
+    // residual it joins, and inside the slack tapSlackRowsFor reserves for the two together.
+    if (m_waterfallHistory > 0)
+        m_waterfallScrollPhase -= m_heldRows / static_cast<float>(m_waterfallHistory);
 
     // WHY this slack and not one row: both rowShift and the scroll residual sample below the oldest
     // visible row, and the shader's cubic kernel reaches one row further again. Keeping that slack
     // off the write head is what stops a row still being built from bleeding into the picture. It is
     // 3 while a frame is one row, as it always was, and grows with rowsPerFrame when frames are
     // duplicated, because then a single advance is that many rows deep.
-    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(m_rowsPerFrame);
+    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(m_rowsPerFrameExact);
     if (rowShift != 0.0f || m_waterfallScrollPhase != 0.0f)
         m_visibleRows = (std::min)(m_visibleRows, m_waterfallHistory - (m_waterfallTapSlackRows + 1));
 
@@ -1680,7 +1686,7 @@ void PanadapterRhiWidget::logRenderGeometry(const QSize &outputSize) {
     // Judged on the travel ONE FRAME buys, not on how tall a row is drawn: under duplication rows
     // stay one panel pixel at every step, so testing the drawn height would call the fastest step
     // frame-paced and report nothing.
-    const float pxPerFrame = (std::max)(1.0f, m_pixelRowsPerRow) * static_cast<float>((std::max)(1, m_rowsPerFrame));
+    const float pxPerFrame = (std::max)(1.0f, m_pixelRowsPerRow) * (std::max)(1.0f, m_rowsPerFrameExact);
     const char *smoothness =
         pxPerFrame <= 2.0f ? "frame-paced" : "frame-limited (raise Display FPS in the MENU for a smoother fast step)";
 
@@ -1701,12 +1707,13 @@ void PanadapterRhiWidget::logRenderGeometry(const QSize &outputSize) {
                 "waterfall %.1f px  rows %d/%d visible/stored  "
                 "pxPerRow %.4f (%s)  visibleBins %.0f  pxPerBin %.2f  "
                 "SPEED level %d (%.1f s on screen)  lineRate %.2f Hz measured  "
-                "pixelRowsPerRow %.2f  framesPerRow %d  rowsPerFrame %d  "
+                "pixelRowsPerRow %.2f  framesPerRow %d  rowsPerFrame %.3f  held %.2f  "
                 "tapSlack %d  scrollPhase %g  smoothness %s",
                 outputSize.width(), outputSize.height(), devicePixelRatioF(), m_framebufferPerPanel, m_devicePxPerRow,
                 m_waterfallRowShift, m_spectrumRatio, waterfallHeightPx, m_visibleRows, m_waterfallHistory, pxPerRow,
                 verdict, visibleBins, pxPerBin, m_waterfallSpeedLevel, secondsOnScreen, m_lineRateHz, m_pixelRowsPerRow,
-                m_framesPerRow, m_rowsPerFrame, m_waterfallTapSlackRows, m_waterfallScrollPhase, smoothness)));
+                m_framesPerRow, double(m_rowsPerFrameExact), double(m_heldRows), m_waterfallTapSlackRows,
+                m_waterfallScrollPhase, smoothness)));
 }
 
 void PanadapterRhiWidget::updateDevicePxPerRow() {
@@ -1877,7 +1884,9 @@ void PanadapterRhiWidget::clear() {
     // plan is applied, so a stale duplication count would write the first frame of the new session
     // into the old level's number of rows.
     m_rowsPerFrame = 1;
-    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(1);
+    m_rowsPerFrameExact = 1.0f;
+    m_heldRows = 0.0f;
+    m_waterfallTapSlackRows = WaterfallGeometry::tapSlackRowsFor(1.0f);
     m_waterfallScrollPhase = 0.0f;
     m_scrollClock.invalidate();
     m_waterfallData.fill(0);

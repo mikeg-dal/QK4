@@ -66,6 +66,7 @@ private slots:
     void duplicationKeepsRowsPanelNativeWhereAWholeNumberFits();
     void duplicationLeavesFillAndTheFoldsAlone();
     void theTapSlackAlwaysCoversTheWholeAdvance();
+    void aFractionalRowRateAveragesOutExactly();
 
     // Colour window (WaterfallGeometry::colorWindowFor and the shader mirror).
     void noiseAtRefIsMidBlueNotBlack();
@@ -509,9 +510,12 @@ void TestWaterfallGeometry::speedEveryStepDiffersFromItsNeighbour() {
                 if (!speedLevelFits(level, rows, 2, dpr, 1.0))
                     continue; // withdrawn here; the ladder is shorter, not duplicated
                 const SpeedPlan plan = speedPlanFor(rows, level, dpr, 1.0);
-                // rowsPerFrame is part of the picture: above Fill the levels differ by how many
-                // rows one frame is written into, where they used to differ by visibleRows.
-                const int signature = (plan.visibleRows * 100 + plan.framesPerRow) * 100 + plan.rowsPerFrame;
+                // The rate a frame is written at is part of the picture: above Fill the levels
+                // differ by how many rows one frame covers, where they used to differ by
+                // visibleRows. Quantised to hundredths so a float comparison cannot call two
+                // genuinely equal plans different.
+                const int signature = (plan.visibleRows * 100 + plan.framesPerRow) * 10000 +
+                                      int(std::lround(plan.rowsPerFrameExact * 100.0f));
                 QVERIFY2(signature != previous, qPrintable(QStringLiteral("level %1 draws the same as the one "
                                                                           "before it at %2 rows, dpr %3")
                                                                .arg(level)
@@ -532,8 +536,9 @@ void TestWaterfallGeometry::speedPlanIsExactAndIndependentOfTheRate() {
     for (int level = SpeedLevelMin; level <= SpeedLevelMax; ++level) {
         const SpeedPlan plan = speedPlanFor(693, level, 1.0, 1.0);
         const SpeedLevel &entry = SpeedLevels[static_cast<std::size_t>(level - 1)];
-        // What one frame travels: the drawn height times the rows it is written into.
-        const float travelled = plan.pixelRowsPerRow * plan.rowsPerFrame;
+        // What one frame travels: the drawn height times the rows it is written into, on average -
+        // a fractional rate writes an extra row every few frames rather than drawing a taller one.
+        const float travelled = plan.pixelRowsPerRow * plan.rowsPerFrameExact;
         if (entry.framesPerRow > 1) {
             QCOMPARE(plan.visibleRows, 693);
             QCOMPARE(plan.pixelRowsPerRow, 1.0f);
@@ -772,7 +777,7 @@ void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
     const SpeedPlan short9 = speedPlanFor(324, 9, kDpr, 1.0);
     QCOMPARE(framesOnScreen(short9), 27);
     QCOMPARE(short9.pixelRowsPerRow, tall9.pixelRowsPerRow);
-    QCOMPARE(short9.rowsPerFrame, tall9.rowsPerFrame); // same row height, fewer moments
+    QCOMPARE(short9.rowsPerFrameExact, tall9.rowsPerFrameExact); // same row height, fewer moments
     QCOMPARE(short9.framesPerRow, 1);
 
     // The level itself survives every clamp on the path from disk to the renderer.
@@ -788,7 +793,7 @@ void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
     // Grow the window back and the level is exactly what it was - no renumbering, no drift.
     QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).visibleRows, tall9.visibleRows);
     QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).pixelRowsPerRow, tall9.pixelRowsPerRow);
-    QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).rowsPerFrame, tall9.rowsPerFrame);
+    QCOMPARE(speedPlanFor(1536, 9, kDpr, 1.0).rowsPerFrameExact, tall9.rowsPerFrameExact);
 
     // However short the waterfall gets, a withdrawn level still produces a drawable plan: at least
     // two rows, never more rows than pixel rows, and never a row height that drifts with the height.
@@ -801,7 +806,7 @@ void TestWaterfallGeometry::aWithdrawnLevelStillDrawsAndIsNeverRewritten() {
             // Two distinct moments survive however short it gets: duplication gives up rows for
             // drawn height when the window can no longer hold two frames' worth.
             QVERIFY2(framesOnScreen(plan) >= MinDrawableRows || height < 2 * MinDrawableRows, qPrintable(what));
-            QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrame - physicalRowHeightFor(level, kDpr, 1.0)) <
+            QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrameExact - physicalRowHeightFor(level, kDpr, 1.0)) <
                          1e-4f,
                      qPrintable(what));
         }
@@ -985,7 +990,7 @@ void TestWaterfallGeometry::everyDisplayAndSplitSweep() {
                             // written into: the SAME distance whether it was bought by duplicating
                             // or by magnifying, which is the whole point of the mechanism change.
                             const double logicalPxPerSecond =
-                                plan.pixelRowsPerRow * plan.rowsPerFrame / panelPxPerLogical * rate;
+                                plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical * rate;
                             QVERIFY2(std::abs(logicalPxPerSecond - nominal * rate) < 0.01 * nominal * rate,
                                      qPrintable(at + QStringLiteral(" travels %1 logical px/s, not %2")
                                                          .arg(logicalPxPerSecond)
@@ -1059,9 +1064,9 @@ void TestWaterfallGeometry::namedGeometriesNeverRegress() {
         const SpeedPlan plan = speedPlanFor(pixelRows, 7, g.dpr, g.framebufferPerPanel);
         const double panelPxPerLogical = g.dpr / g.framebufferPerPanel;
         const double nominal = SpeedLevels[6].rowHeight; // level 7
-        QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrame / panelPxPerLogical - nominal) < 0.01,
+        QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical - nominal) < 0.01,
                  qPrintable(where + QStringLiteral(" level 7 travels %1 logical px per frame, not 3")
-                                        .arg(plan.pixelRowsPerRow * plan.rowsPerFrame / panelPxPerLogical)));
+                                        .arg(plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical)));
     }
 
     // The two configurations Mike compares directly: the scaled mode must no longer ask for more
@@ -1102,10 +1107,10 @@ void TestWaterfallGeometry::duplicationTravelsExactlyAsFarAsMagnification() {
 
                     // One frame travels the row height, however it is spent.
                     const float height = physicalRowHeightFor(level, dpr, fbRatio);
-                    const float travelled = dup.pixelRowsPerRow * dup.rowsPerFrame;
+                    const float travelled = dup.pixelRowsPerRow * dup.rowsPerFrameExact;
                     QVERIFY2(std::abs(travelled - height) < 1e-4f || dup.framesPerRow > 1, at.constData());
                     QCOMPARE(mag.rowsPerFrame, 1); // magnification never writes a frame twice
-                    QVERIFY2(std::abs(mag.pixelRowsPerRow * mag.rowsPerFrame - travelled) < 1e-4f, at.constData());
+                    QVERIFY2(std::abs(mag.pixelRowsPerRow * mag.rowsPerFrameExact - travelled) < 1e-4f, at.constData());
 
                     // The same moments on screen, so the same seconds at any rate, and the same
                     // verdict on whether the window can hold the level at all.
@@ -1128,8 +1133,8 @@ void TestWaterfallGeometry::duplicationTravelsExactlyAsFarAsMagnification() {
                     // Never more rows than the height has pixels, and the slack never eats the ring.
                     QVERIFY2(dup.rowsPerFrame >= 1 && dup.rowsPerFrame <= MaxRowsPerFrame, at.constData());
                     QVERIFY2(dup.pixelRowsPerRow >= 1.0f, at.constData());
-                    QVERIFY2(tapSlackRowsFor(dup.rowsPerFrame) + 1 < MAX_HISTORY_FOR_TESTS, at.constData());
-                    if (dup.rowsPerFrame > 1)
+                    QVERIFY2(tapSlackRowsFor(dup.rowsPerFrameExact) + 1 < MAX_HISTORY_FOR_TESTS, at.constData());
+                    if (dup.rowsPerFrameExact > 1.0f)
                         ++duplicatedLevels;
                 }
             }
@@ -1145,25 +1150,76 @@ void TestWaterfallGeometry::duplicationTravelsExactlyAsFarAsMagnification() {
 // magnification rather than being rounded, because rounding it would change the speed.
 void TestWaterfallGeometry::duplicationKeepsRowsPanelNativeWhereAWholeNumberFits() {
     using namespace WaterfallGeometry;
-    for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
-        const SpeedPlan plan = speedPlanFor(900, level, 2.0, 1.0);
-        const int height = int(std::lround(double(physicalRowHeightFor(level, 2.0, 1.0))));
-        QCOMPARE(plan.rowsPerFrame, height);
-        QCOMPARE(plan.pixelRowsPerRow, 1.0f); // panel-native: no vertical interpolation at all
-        QCOMPARE(plan.visibleRows, 900);      // every pixel row is a real stored row
-        QCOMPARE(framesOnScreen(plan), 900 / height);
+    // The property the write-time fraction buys, and the reason the jolt is gone rather than merely
+    // smaller: above Fill a stored row is ONE panel pixel on every display, whatever the interface
+    // scale has made of the row height. Nothing is left for the renderer to scale, so a level change
+    // cannot touch a row already written - and the cubic reconstruction never blends two moments.
+    for (const qreal dpr : {1.0, 1.25, 1.5, 2.0, 2.5, 3.0}) { // 2.5 is Mike's: 2x panel, Auto 1.25
+        for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
+            const float height = physicalRowHeightFor(level, dpr, 1.0);
+            const SpeedPlan plan = speedPlanFor(900, level, dpr, 1.0);
+            const QByteArray at = QStringLiteral("dpr %1 level %2").arg(dpr).arg(level).toUtf8();
+            if (height <= 1.001f) {
+                QCOMPARE(plan.rowsPerFrameExact, 1.0f); // it IS Fill here; the key withdraws it
+                continue;
+            }
+            QCOMPARE(plan.pixelRowsPerRow, 1.0f); // panel-native: no vertical interpolation at all
+            QCOMPARE(plan.visibleRows, 900);      // every pixel row is a real stored row
+            QVERIFY2(std::abs(plan.rowsPerFrameExact - height) < 1e-4f, at.constData());
+            QVERIFY2(plan.rowsPerFrame == int(std::ceil(double(height))), at.constData());
+            QCOMPARE(framesOnScreen(plan), int(900 / height));
+        }
     }
 
-    // dpr 1, level 5: 1.5 physical pixels. One whole row plus a half, so one write and a 1.5x draw -
-    // exactly what this level has always done.
-    const SpeedPlan fractional = speedPlanFor(900, 5, 1.0, 1.0);
-    QCOMPARE(fractional.rowsPerFrame, 1);
-    QCOMPARE(fractional.pixelRowsPerRow, 1.5f);
+    // Mike's own ladder, 2026-12-03: a 4K panel at DPR 2 with Auto interface scale 1.25, so his
+    // effective ratio is 2.5 and the first two fast levels are 2.5 and 3.75 physical pixels. These
+    // are the exact steps that stretched and squeezed the stored picture while the fraction was
+    // still being applied at draw time.
+    const SpeedPlan his4 = speedPlanFor(900, SpeedLevelFill + 1, 2.5, 1.0);
+    QCOMPARE(his4.pixelRowsPerRow, 1.0f);
+    QCOMPARE(his4.rowsPerFrameExact, 2.5f);
+}
 
-    // A height of 4.5 (dpr 1.5 at three logical pixels) splits: four written rows, each drawn 1.125.
-    const SpeedPlan mixed = speedPlanFor(900, 7, 1.5, 1.0);
-    QCOMPARE(mixed.rowsPerFrame, 4);
-    QVERIFY(std::abs(mixed.pixelRowsPerRow * mixed.rowsPerFrame - 4.5f) < 1e-4f);
+// A fractional rate is spent by writing an extra row every few frames. Over any run of frames the
+// rows written must average the rate exactly - a drift would be a waterfall running at the wrong
+// speed - and no single frame may advance further than the slack the shader reserves.
+void TestWaterfallGeometry::aFractionalRowRateAveragesOutExactly() {
+    using namespace WaterfallGeometry;
+    for (const float exact : {1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 3.75f, 5.0f, 7.5f, 10.0f, 12.75f, 20.0f}) {
+        float held = 0.0f;
+        int written = 0;
+        int widest = 0;
+        constexpr int kFrames = 4000;
+        for (int frame = 0; frame < kFrames; ++frame) {
+            const RowAdvance advance = nextRowAdvance(exact, held);
+            const QByteArray at = QStringLiteral("rate %1 frame %2").arg(exact).arg(frame).toUtf8();
+            QVERIFY2(advance.rows >= 1, at.constData());        // the ring always moves
+            QVERIFY2(advance.heldRows >= 0.0f, at.constData()); // held back, never pushed forward
+            QVERIFY2(advance.heldRows < 1.0f, at.constData());  // and under one row, always
+            // The advance and the held row together must fit the slack, or the residual would drag
+            // V past the tap clamp and draw the waterfall as vertical streaks.
+            QVERIFY2(advance.rows + 1 <= tapSlackRowsFor(exact), at.constData());
+            written += advance.rows;
+            widest = (std::max)(widest, advance.rows);
+            held = advance.heldRows;
+        }
+        const double average = double(written) / kFrames;
+        QVERIFY2(std::abs(average - double(exact)) < 1.0 / kFrames + 1e-9,
+                 qPrintable(QStringLiteral("rate %1 averaged %2").arg(exact).arg(average)));
+        // A whole rate is never dithered: it writes the same count every single frame. A fractional
+        // one costs exactly one extra row on the frames that carry the fraction, never two.
+        if (std::abs(double(exact) - std::round(double(exact))) < 1e-6)
+            QCOMPARE(widest, int(std::lround(double(exact))));
+        else
+            QCOMPARE(widest, int(std::ceil(double(exact))));
+    }
+
+    // A rate below one row per frame cannot exist (Fill is the floor) and must not stall the ring,
+    // and a corrupt carry must not push the advance past the slack.
+    QCOMPARE(nextRowAdvance(0.0f, 0.0f).rows, 1);
+    QCOMPARE(nextRowAdvance(-5.0f, 0.0f).rows, 1);
+    QVERIFY(nextRowAdvance(2.5f, 5.0f).rows >= 1);
+    QVERIFY(nextRowAdvance(2.5f, 5.0f).heldRows < 1.0f);
 }
 
 // The reason levels 1-3 never jolted, pinned so it stays true of them and becomes true of 4-10: a
@@ -1178,7 +1234,7 @@ void TestWaterfallGeometry::duplicationLeavesFillAndTheFoldsAlone() {
             QCOMPARE(plan.pixelRowsPerRow, 1.0f);
             QCOMPARE(plan.visibleRows, 693);
             QCOMPARE(plan.framesPerRow, SpeedLevels[std::size_t(level - 1)].framesPerRow);
-            QCOMPARE(tapSlackRowsFor(plan.rowsPerFrame), 2); // the slack the shader always reserved
+            QCOMPARE(tapSlackRowsFor(plan.rowsPerFrameExact), 2); // the slack the shader always reserved
         }
     }
 }
@@ -1193,7 +1249,7 @@ void TestWaterfallGeometry::theTapSlackAlwaysCoversTheWholeAdvance() {
     const double msPerRow = 1000.0 / 15.0;
 
     for (const int k : {1, 2, 3, 4, 6, 8, 12, 16, 24, MaxRowsPerFrame}) {
-        const int slack = tapSlackRowsFor(k);
+        const int slack = tapSlackRowsFor(float(k));
         QVERIFY2(slack > k, qPrintable(QStringLiteral("k %1").arg(k))); // strictly: the kernel needs its row
 
         // The deepest the residual ever goes is the whole advance, and that is inside the slack.

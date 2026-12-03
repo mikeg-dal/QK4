@@ -142,20 +142,42 @@ float physicalRowHeightFor(int level, qreal dpr, qreal framebufferPixelsPerPanel
 double secondsOnScreen(int pixelRows, int level, double lineRateHz, qreal dpr, qreal framebufferPerPanel);
 
 struct SpeedPlan {
-    int visibleRows = 0;          // rows drawn over the waterfall's height
-    int framesPerRow = 1;         // spectrum frames folded into each stored row
-    float pixelRowsPerRow = 1.0f; // physical pixel rows each drawn row covers; fractional is fine
-    int rowsPerFrame = 1;         // ring rows WRITTEN per frame; above 1 the frame is duplicated
+    int visibleRows = 0;            // rows drawn over the waterfall's height
+    int framesPerRow = 1;           // spectrum frames folded into each stored row
+    float pixelRowsPerRow = 1.0f;   // physical pixel rows each drawn row covers; fractional is fine
+    int rowsPerFrame = 1;           // MOST ring rows one frame may write; 1 unless duplicating
+    float rowsPerFrameExact = 1.0f; // rows per frame AVERAGED over frames; fractional is the point
 };
 
 // Distinct spectrum frames a plan puts on screen: what the operator reads as history, and the
 // quantity a minimum row count is really about. Duplication writes the same frame into several rows,
-// so visibleRows alone stops meaning "moments on screen" once rowsPerFrame is above 1.
+// so visibleRows alone stops meaning "moments on screen" once rowsPerFrameExact is above 1.
 int framesOnScreen(const SpeedPlan &plan);
 
-// Rows of slack the shader must keep below the oldest visible row: the whole of one advance, which
-// the scroll residual may still be holding back, plus one row for the cubic kernel's reach.
-int tapSlackRowsFor(int rowsPerFrame);
+// Rows of slack the shader must keep below the oldest visible row: the most rows one advance can
+// write, the sub-row remainder a fractional rate leaves held back, and one row for the cubic
+// kernel's reach.
+int tapSlackRowsFor(float rowsPerFrameExact);
+
+// How many ring rows this frame writes, when the rate is fractional.
+//
+// WHY a frame cannot simply be drawn 2.5 rows tall. A drawn height is applied when the ring is
+// RENDERED, so changing it re-scales every row already stored - the stretch at 3->4 and the squeeze
+// back at 5->6 that Mike photographed on 2026-12-03, where his Auto interface scale of 1.25 puts the
+// fast ladder on 2.5, 3.75, 5, 7.5 ... physical pixels and floor() could only ever spend the whole
+// part. Spending the fraction at WRITE time instead - 3 rows this frame, 2 the next, averaging 2.5 -
+// keeps every stored row exactly one panel pixel, so nothing is ever re-scaled and the cubic
+// reconstruction never blends two moments.
+//
+// `heldRows` carries the fraction between frames. The ring advances the CEILING of what is owed and
+// the excess (always under one row) is handed to the scroll residual to hold back, which keeps V
+// behind the write head - the direction the tap slack reserves - and makes the travel per frame
+// exactly `rowsPerFrameExact` rather than wobbling between 2 and 3.
+struct RowAdvance {
+    int rows = 1;          // ring rows to write now
+    float heldRows = 0.0f; // rows over-advanced, for the residual to hold back; [0, 1)
+};
+RowAdvance nextRowAdvance(float rowsPerFrameExact, float heldRows);
 
 // pixelRows is visibleRowsFor's answer for this height (one row per panel pixel). Exact in the sense
 // that matters: nothing here reads a measured frame rate, so the plan cannot hop between two answers

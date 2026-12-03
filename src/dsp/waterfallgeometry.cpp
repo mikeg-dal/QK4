@@ -65,15 +65,27 @@ float physicalRowHeightFor(int level, qreal dpr, qreal framebufferPixelsPerPanel
 }
 
 int framesOnScreen(const SpeedPlan &plan) {
-    const int perFrame = (std::max)(1, plan.rowsPerFrame);
-    return plan.visibleRows / perFrame;
+    const double perFrame = (std::max)(1.0f, plan.rowsPerFrameExact);
+    return static_cast<int>(plan.visibleRows / perFrame);
 }
 
-int tapSlackRowsFor(int rowsPerFrame) {
-    // One advance may still be held back in full by the residual, and the cubic kernel reaches one
-    // row below whatever it lands on. At rowsPerFrame 1 this is the 2 rows the shader always
-    // reserved, so nothing about Fill or the folds changes.
-    return std::clamp(rowsPerFrame, 1, MaxRowsPerFrame) + 1;
+int tapSlackRowsFor(float rowsPerFrameExact) {
+    const double exact = std::clamp(static_cast<double>(rowsPerFrameExact), 1.0, static_cast<double>(MaxRowsPerFrame));
+    const int widest = static_cast<int>(std::ceil(exact)); // the most rows one advance may write
+    // A fractional rate leaves under a row held back on top of that; a whole one leaves nothing, so
+    // Fill and the folds keep the 2 rows the shader has always reserved.
+    const int held = std::abs(exact - std::round(exact)) < 1e-6 ? 0 : 1;
+    return widest + held + 1; // + 1 for the cubic kernel's own reach
+}
+
+RowAdvance nextRowAdvance(float rowsPerFrameExact, float heldRows) {
+    const double exact = std::clamp(static_cast<double>(rowsPerFrameExact), 1.0, static_cast<double>(MaxRowsPerFrame));
+    const double held = std::clamp(static_cast<double>(heldRows), 0.0, 1.0);
+    // Owed this frame, less what the ring already ran ahead by. The epsilon keeps a whole rate from
+    // asking for an extra row off a rounding crumb (2.0 must always be 2, never 3).
+    const double owed = exact - held;
+    const int rows = (std::max)(1, static_cast<int>(std::ceil(owed - 1e-6)));
+    return RowAdvance{rows, static_cast<float>(std::clamp(rows - owed, 0.0, 1.0))};
 }
 
 double secondsOnScreen(int pixelRows, int level, double lineRateHz, qreal dpr, qreal framebufferPerPanel) {
@@ -87,39 +99,42 @@ double secondsOnScreen(int pixelRows, int level, double lineRateHz, qreal dpr, q
 
 SpeedPlan speedPlanFor(int pixelRows, int level, qreal dpr, qreal framebufferPerPanel, bool allowDuplication) {
     if (pixelRows <= 0)
-        return SpeedPlan{pixelRows, 1, 1.0f, 1};
+        return SpeedPlan{pixelRows, 1, 1.0f, 1, 1.0f};
     const SpeedLevel &entry = levelAt(level);
     if (entry.framesPerRow > 1) {
         // Slower than Fill: still one row per panel pixel, but each row is several frames peak
         // folded together, so the same height holds more history.
-        return SpeedPlan{pixelRows, (std::min)(entry.framesPerRow, MaxFramesPerRow), 1.0f, 1};
+        return SpeedPlan{pixelRows, (std::min)(entry.framesPerRow, MaxFramesPerRow), 1.0f, 1, 1.0f};
     }
     const float height = physicalRowHeightFor(level, dpr, framebufferPerPanel);
     if (height <= kAboveFill)
-        return SpeedPlan{pixelRows, 1, 1.0f, 1};
+        return SpeedPlan{pixelRows, 1, 1.0f, 1, 1.0f};
     // Faster than Fill. The frame has to cover `height` physical pixel rows; the only question is
     // how many of those come from writing the frame more than once (duplication, panel-native rows,
     // nothing already stored disturbed) and how many from drawing a row taller (magnification, which
     // re-scales the whole ring the moment the level changes). See the header.
     //
-    // rowsPerFrame x pixelRowsPerRow == height in both branches, so the travel per frame, the speed
-    // and the seconds on screen are identical whichever is used.
-    // WHY a window too short for two frames gets no duplication. Duplication buys height in whole
-    // rows and then has to divide the rows it drew among the frames in them; below two frames'
-    // worth of height that division floors to one, which is a single colour band. Magnification has
-    // an explicit floor of MinDrawableRows and can draw two rows at any height, so that is what a
-    // window this short uses. (It is not a real setting - every level that reaches it has been
-    // withdrawn from the key - but a withdrawn level still has to produce a drawable plan.)
+    // rowsPerFrameExact IS the height under duplication and pixelRowsPerRow is 1, so the travel per
+    // frame, the speed and the seconds on screen are identical whichever is used.
+    //
+    // WHY a window too short for two frames gets no duplication. Duplication buys height in rows and
+    // then divides those rows among the frames in them; below two frames' worth of height that
+    // division floors to one, which is a single colour band. Magnification has an explicit floor of
+    // MinDrawableRows and can draw two rows at any height, so that is what a window this short uses.
+    // (It is not a real setting - every level that reaches it has been withdrawn from the key - but a
+    // withdrawn level still has to produce a drawable plan.)
     const bool roomForTwoFrames = static_cast<double>(pixelRows) >= MinDrawableRows * static_cast<double>(height);
-    const int rowsPerFrame =
-        allowDuplication && roomForTwoFrames
-            ? std::clamp(static_cast<int>(std::floor(static_cast<double>(height))), 1, MaxRowsPerFrame)
-            : 1;
-    const float drawnHeight = static_cast<float>(static_cast<double>(height) / rowsPerFrame);
+    if (allowDuplication && roomForTwoFrames && height <= MaxRowsPerFrame) {
+        // Every stored row is one panel pixel and the WHOLE height, fraction included, is spent
+        // writing rows - nextRowAdvance spreads that fraction across consecutive frames. Nothing is
+        // left for the renderer to scale, which is what makes a level change invisible to the rows
+        // already stored.
+        return SpeedPlan{pixelRows, 1, 1.0f, static_cast<int>(std::ceil(static_cast<double>(height))), height};
+    }
     // WHY at least 2 rows: one row would be the whole waterfall in a single colour band.
     const int rows =
-        (std::max)(MinDrawableRows, static_cast<int>(std::lround(static_cast<double>(pixelRows) / drawnHeight)));
-    return SpeedPlan{(std::min)(rows, pixelRows), 1, drawnHeight, rowsPerFrame};
+        (std::max)(MinDrawableRows, static_cast<int>(std::lround(static_cast<double>(pixelRows) / height)));
+    return SpeedPlan{(std::min)(rows, pixelRows), 1, height, 1, 1.0f};
 }
 
 bool speedLevelFits(int level, int pixelRows, int minRows, qreal dpr, qreal framebufferPerPanel) {

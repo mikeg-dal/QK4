@@ -313,6 +313,12 @@ private:
     // that many rows of one panel pixel rather than one row drawn that many pixels tall. 1 at Fill
     // and at the folds. WaterfallGeometry::speedPlanFor explains why the choice is made here.
     int m_rowsPerFrame = 1;
+    // The same rate unrounded, and the sub-row fraction carried between frames. A fast level whose
+    // row height is not a whole number of panel pixels - every fast level once the interface scale
+    // is not 1.0 - spends the fraction by writing an extra row every few frames rather than leaving
+    // it for the renderer to apply as a taller row. WaterfallGeometry::nextRowAdvance.
+    float m_rowsPerFrameExact = 1.0f;
+    float m_heldRows = 0.0f;
     // Rows the shader's cubic taps may reach below the oldest visible row. Moves with m_rowsPerFrame
     // because one advance is that many rows deep; must never be shallower than the scroll residual.
     int m_waterfallTapSlackRows = 2;
