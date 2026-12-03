@@ -167,7 +167,7 @@ public:
     QString halikeyPortName() const;
     void setHalikeyPortName(const QString &portName);
     int halikeyDeviceType() const;
-    void setHalikeyDeviceType(int type); // 0=V14, 1=MiDi
+    void setHalikeyDeviceType(int type); // 0=V14, 1=MIDI, 2=Vail
     int sidetoneVolume() const;
     void setSidetoneVolume(int value); // 0-100, default 30
     // HaliKey keyer (PaddleKeyer). Mode: 0 = follow the K4's Iambic A/B (KP), 1 = Plain Iambic,
@@ -182,6 +182,8 @@ public:
     void setHalikeyDitMemoryDelay(int percent);
     bool halikeyMuteRadioMonitor() const; // mute the K4's CW monitor during each burst
     void setHalikeyMuteRadioMonitor(bool mute);
+    bool vailComputerSidetone() const;
+    void setVailComputerSidetone(bool enabled);
 
     // DX Cluster settings
     QVector<DxClusterEntry> dxClusters() const;
@@ -292,6 +294,7 @@ signals:
     void halikeyPttChanged(bool enabled);
     void halikeyDitMemoryDelayChanged(int percent);
     void halikeyMuteRadioMonitorChanged(bool mute);
+    void vailComputerSidetoneChanged(bool enabled);
     void dxClusterSettingsChanged();
     void iaruRegionChanged(int region);
     void bandPlanOverlayEnabledChanged(bool enabled);
@@ -328,13 +331,14 @@ private:
 
     // HaliKey settings
     QString m_halikeyPortName;
-    int m_halikeyDeviceType = 0; // 0=V14, 1=MiDi
+    int m_halikeyDeviceType = 0; // 0=V14, 1=MIDI, 2=Vail
     int m_sidetoneVolume = 30;   // Default 30%
     int m_halikeyKeyerMode = 0;
     bool m_halikeyStraightKey = false;
     bool m_halikeyPtt = false; // off unless the operator asks: it transmits without the keyboard
     int m_halikeyDitMemoryDelay = 33;
     bool m_halikeyMuteRadioMonitor = false;
+    bool m_vailComputerSidetone = false;
 
     // Macro settings
     QMap<QString, MacroEntry> m_macros;

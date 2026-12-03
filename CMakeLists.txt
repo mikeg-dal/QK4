@@ -296,6 +296,7 @@ set(SOURCES
     src/hardware/halikeymidiworker.cpp
     src/hardware/halikeyportscan.cpp
     src/hardware/mididevicewatcher.cpp
+    src/hardware/vailmidiworker.cpp
     src/hardware/paddlekeyer.cpp
     src/hardware/keyerruntime.cpp
     src/hardware/seriallinepoller.cpp
@@ -470,6 +471,9 @@ set(HEADERS
     src/hardware/halikeyv14worker.h
     src/hardware/halikeymidiworker.h
     src/hardware/halikeyportscan.h
+    src/hardware/vailmidiworker.h
+    src/hardware/vail_midi_protocol.h
+    src/hardware/cwmonitormute.h
     src/hardware/paddlekeyer.h
     src/hardware/keyertiming.h
     src/hardware/cwgate.h
