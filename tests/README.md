@@ -58,6 +58,19 @@ third suite starts needing moves into the matching library rather than being lis
 - Any change to a `parseCATCommand()` handler needs a case in `test_radiostate.cpp`
   (CONVENTIONS Rule 6).
 
+## Message-memory loopback coverage
+
+`test_memorybuttons.cpp` drives the real `MemoryButtonsController` and `ConnectionController`
+against an authenticated loopback endpoint. Its 17 existing button/gesture pairs cover left and
+middle clicks across all seven controls, plus right-clicks on REC/STORE/RCL. They assert exact CAT
+commands, including the absence of an extra tap after a right-click, and the STORE/RCL signals.
+It isolates QK4 settings in a temporary directory and checks that the native profile is unchanged.
+
+```bash
+cmake --build build --target test_memorybuttons
+ctest --test-dir build -R '^MemoryButtonsTests$' --output-on-failure
+```
+
 ## Adding a suite
 
 1. `tests/test_<name>.cpp` with `QTest` boilerplate.
