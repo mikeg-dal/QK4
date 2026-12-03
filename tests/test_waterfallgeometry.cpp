@@ -590,7 +590,6 @@ void TestWaterfallGeometry::speedStepsAndLabels() {
     QCOMPARE(SpeedLevelMax, 5);
     QCOMPARE(SpeedLevelFill, 2);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].framesPerRow, 1);
-    QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].unit, RowUnit::PanelPixel);
     QCOMPARE(SpeedLevels[static_cast<std::size_t>(SpeedLevelFill - 1)].rowHeight, 1.0f);
 
     // Folds below Fill, magnifications above, and they only ever get faster going up.
@@ -601,7 +600,6 @@ void TestWaterfallGeometry::speedStepsAndLabels() {
     for (int level = SpeedLevelFill + 1; level <= SpeedLevelMax; ++level) {
         const SpeedLevel &entry = SpeedLevels[static_cast<std::size_t>(level - 1)];
         QCOMPARE(entry.framesPerRow, 1);
-        QCOMPARE(entry.unit, RowUnit::PanelPixel);
         QVERIFY(entry.rowHeight > SpeedLevels[static_cast<std::size_t>(level - 2)].rowHeight);
         QVERIFY(entry.rowHeight > 1.0f); // a real step above Fill, on any display
     }
@@ -1185,7 +1183,7 @@ void TestWaterfallGeometry::duplicationTravelsExactlyAsFarAsMagnification() {
                     QVERIFY2(speedLevelFits(level, rows, kMinRows, dpr, fbRatio) ==
                                  (physicalRowHeightFor(level, dpr, fbRatio) > 1.0009f
                                       ? framesOnScreen(dup) >= kMinRows
-                                      : SpeedLevels[std::size_t(level - 1)].unit == RowUnit::PanelPixel),
+                                      : true), // a fold or Fill: never withdrawn, at any height
                              at.constData());
 
                     // Never more rows than the height has pixels, and the slack never eats the ring.

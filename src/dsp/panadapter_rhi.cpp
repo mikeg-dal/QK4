@@ -1005,8 +1005,8 @@ void PanadapterRhiWidget::render(QRhiCommandBuffer *cb) {
     // Exact: the SPEED step is already the whole number the plan used to have to round to, so there
     // is no measured rate in it and no boundary for the plan to hop across.
     m_pixelRows = pixelRows;
-    const WaterfallGeometry::SpeedPlan plan = WaterfallGeometry::speedPlanFor(
-        pixelRows, m_waterfallSpeedLevel, devicePixelRatioF(), m_framebufferPerPanel, duplicateFramesForSpeed());
+    const WaterfallGeometry::SpeedPlan plan =
+        WaterfallGeometry::speedPlanFor(pixelRows, m_waterfallSpeedLevel, devicePixelRatioF(), m_framebufferPerPanel);
     // WHY a row-count change keeps the history, where this once restarted it. Both the pixels and
     // the rows scale with the window, so a row stays at the same distance from the newest whatever
     // the height: growing the window REVEALS older rows and shrinking it hides them, and nothing is
@@ -1536,17 +1536,6 @@ void PanadapterRhiWidget::updateWaterfallData() {
         else
             dst[i] = byte;
     }
-}
-
-bool PanadapterRhiWidget::duplicateFramesForSpeed() {
-    // PROTOTYPE ONLY. Duplication is the default so the branch exercises it; QK4_WATERFALL_DUPLICATE=0
-    // restores the magnified rows this branch is being compared against, which lets the two be
-    // judged on the same band minutes apart instead of across a rebuild. Read once: the mechanism
-    // must not change under a running waterfall, because the rows already stored were written for
-    // one of them.
-    static const bool duplicate =
-        qEnvironmentVariable("QK4_WATERFALL_DUPLICATE", QStringLiteral("1")) != QStringLiteral("0");
-    return duplicate;
 }
 
 void PanadapterRhiWidget::uploadWaterfallRows(QRhiResourceUpdateBatch *rub, int firstRow, int count) {

@@ -75,20 +75,10 @@ int visibleRowsFor(float waterfallHeightPx, int storedRows, int minRows, qreal f
 // The number is a fixed index into this table, not a position in whatever happens to fit. A level
 // the current window is too short for is SKIPPED when stepping, never renumbered, so level 7 is the
 // same speed whatever size the window is.
-enum class RowUnit {
-    // One row per PHYSICAL pixel of the panel: the sharpest picture and the longest history the
-    // display can hold. A 4K panel is meant to get more of both than a 1080p one.
-    PanelPixel,
-    // A vertical magnification, counted in LOGICAL pixels so the picture travels at the same visible
-    // speed on every display. Counting it in framebuffer pixels made the same level scroll at half
-    // the speed and hold twice the history on a 2x panel (bench, 2026-11-26).
-    LogicalPixel,
-};
 
 struct SpeedLevel {
-    int framesPerRow = 1; // above 1, that many frames peak-folded into each row
-    RowUnit unit = RowUnit::PanelPixel;
-    float rowHeight = 1.0f; // in `unit`s
+    int framesPerRow = 1;   // above 1, that many frames peak-folded into each row
+    float rowHeight = 1.0f; // ring rows written per frame, in PANEL pixels; below 1 only via a fold
 };
 
 // Slowest first, each level exactly twice the speed of the one below it.
@@ -118,11 +108,11 @@ struct SpeedLevel {
 // actually moves between. A saved level above five lands on Fill, the same as any other value this
 // table does not define (clampSpeedLevel).
 inline constexpr std::array<SpeedLevel, 5> SpeedLevels{{
-    {2, RowUnit::PanelPixel, 1.0f}, // 1  slowest: two frames peak folded into each row
-    {1, RowUnit::PanelPixel, 1.0f}, // 2  Fill
-    {1, RowUnit::PanelPixel, 2.0f}, // 3
-    {1, RowUnit::PanelPixel, 4.0f}, // 4
-    {1, RowUnit::PanelPixel, 8.0f}, // 5  fastest
+    {2, 1.0f}, // 1  slowest: two frames peak folded into each row
+    {1, 1.0f}, // 2  Fill
+    {1, 2.0f}, // 3
+    {1, 4.0f}, // 4
+    {1, 8.0f}, // 5  fastest
 }};
 inline constexpr int SpeedLevelMin = 1;
 inline constexpr int SpeedLevelMax = static_cast<int>(SpeedLevels.size());

@@ -52,16 +52,17 @@ constexpr float kAboveFill = 1.001f;
 } // namespace
 
 float physicalRowHeightFor(int level, qreal dpr, qreal framebufferPixelsPerPanelPixel) {
-    const SpeedLevel &entry = levelAt(level);
-    if (entry.unit == RowUnit::PanelPixel)
-        return entry.rowHeight; // Fill and the folds: one row per physical pixel of the panel
-    const double logicalToFramebuffer = dpr > 0.0 ? static_cast<double>(dpr) : 1.0;
-    const double framebufferPerPhysical =
-        framebufferPixelsPerPanelPixel > 0.0 ? static_cast<double>(framebufferPixelsPerPanelPixel) : 1.0;
-    const double physical = static_cast<double>(entry.rowHeight) * logicalToFramebuffer / framebufferPerPhysical;
-    // A logical pixel can be smaller than a panel pixel, and a row never is: at that point the level
-    // simply IS Fill, which is correct rather than a fault. speedLevelFits withdraws it.
-    return static_cast<float>((std::max)(1.0, physical));
+    // Every level is measured in PANEL pixels, so neither argument can move the answer.
+    //
+    // WHY they are still parameters. They are the gate on that decision, not leftovers: a fast level
+    // was measured in LOGICAL pixels until 2026-12-03, which made one press of the key worth dpr over
+    // the panel ratio - 2.5x on a 1.25 interface scale, 1.0x at 1x, where the level collapsed into
+    // Fill. fractionalScaledModeCountsPanelPixelsNotFramebufferOnes calls this across both and
+    // requires the same number back, so reintroducing a density term fails a test instead of shipping
+    // as an uneven ramp nobody can see in a diff.
+    Q_UNUSED(dpr)
+    Q_UNUSED(framebufferPixelsPerPanelPixel)
+    return levelAt(level).rowHeight;
 }
 
 int framesOnScreen(const SpeedPlan &plan) {

@@ -324,7 +324,6 @@ private:
     int m_waterfallTapSlackRows = 2;
     // Whether this build duplicates frames or magnifies rows above Fill. PROTOTYPE ONLY: it exists
     // so the two can be compared on the same signal, and goes away with whichever loses.
-    static bool duplicateFramesForSpeed();
     // Uploads `count` ring rows starting at `firstRow`; the caller splits a run that wraps the ring.
     void uploadWaterfallRows(QRhiResourceUpdateBatch *rub, int firstRow, int count);
     // How often frames become rows, measured and smoothed: the K4 may send fewer frames than the
