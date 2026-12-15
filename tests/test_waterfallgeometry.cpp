@@ -1088,16 +1088,22 @@ void TestWaterfallGeometry::namedGeometriesNeverRegress() {
     struct Named {
         const char *name;
         Geometry geometry;
+        const char *offeredLevels; // every level the ladder offers here, slowest first
     };
     // 3008x1692 is a macOS scaled mode on a 4K panel: rendered at 6016x3384, scaled to 3840x2160.
     const Named cases[] = {
-        {"3008x1692 scaled on 4K, DPR 2, full window, 60% waterfall", {3384, 2.0, 6016.0 / 3840.0, 60}},
-        {"3840x2160 native, DPR 1, full window, 60% waterfall", {2160, 1.0, 1.0, 60}},
-        {"default window, DPR 2, 60% waterfall", {1200, 2.0, 1.0, 60}},
-        {"smallest allowed window, DPR 1, 25% waterfall", {768, 1.0, 1.0, 25}},
+        // The scaled mode and 4K native both come to 1296 panel rows: rows are counted in panel
+        // pixels, so the fractional mode asks for one row per panel pixel and not per framebuffer
+        // pixel. They must keep offering the same ladder as each other.
+        {"3008x1692 scaled on 4K, DPR 2, full window, 60% waterfall", {3384, 2.0, 6016.0 / 3840.0, 60}, "1,2,3,4,5"},
+        {"3840x2160 native, DPR 1, full window, 60% waterfall", {2160, 1.0, 1.0, 60}, "1,2,3,4,5"},
+        {"default window, DPR 2, 60% waterfall", {1200, 2.0, 1.0, 60}, "1,2,3,4,5"},
+        // 192 panel rows is too short for the two fastest: 8 px rows would leave 24 frames on
+        // screen, under MIN_VISIBLE_ROWS. Losing a step here is expected; losing one above is not.
+        {"smallest allowed window, DPR 1, 25% waterfall", {768, 1.0, 1.0, 25}, "1,2,3"},
     };
 
-    for (const auto &[name, g] : cases) {
+    for (const auto &[name, g, offeredLevels] : cases) {
         const int pixelRows = g.pixelRows(kStored, kMinRows);
         const QString where = QString::fromLatin1(name);
 
@@ -1116,13 +1122,28 @@ void TestWaterfallGeometry::namedGeometriesNeverRegress() {
                      SpeedLevelFill,
                  qPrintable(where + " offers no step faster than Fill"));
 
-        // And the fast steps travel at the same logical speed in all four, which is the whole point.
-        const SpeedPlan plan = speedPlanFor(pixelRows, 7, g.dpr, g.framebufferPerPanel);
-        const double panelPxPerLogical = g.dpr / g.framebufferPerPanel;
-        const double nominal = SpeedLevels[6].rowHeight; // level 7
-        QVERIFY2(std::abs(plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical - nominal) < 0.01,
-                 qPrintable(where + QStringLiteral(" level 7 travels %1 logical px per frame, not 3")
-                                        .arg(plan.pixelRowsPerRow * plan.rowsPerFrameExact / panelPxPerLogical)));
+        // Exactly which levels the ladder offers here, by name. This is the assertion that depends on
+        // the geometry rather than on the table: a change to the floor, to MIN_VISIBLE_ROWS or to how
+        // rows are counted shows up as a step appearing or vanishing on a window a person actually
+        // uses, which is what "never regress quietly" means for these four.
+        //
+        // WHY NOT a speed assertion here: this case used to compute
+        // `pixelRowsPerRow * rowsPerFrameExact / (dpr / framebufferPerPanel)` and compare it to
+        // `SpeedLevels[6].rowHeight` ("level 7"). Both halves were left over from the ten-level
+        // ladder whose fast levels were LOGICAL pixels; 2dfdb49 put every level in PANEL pixels and
+        // 3cd69eb cut the table to five entries, which left that subscript one past the end of a
+        // five-element std::array — an out-of-bounds read that passed on macOS and failed on Linux,
+        // red on development from 2026-12-03 (#216). Dropping the division to match the new unit only
+        // makes it a tautology: speedPlanFor derives the height FROM this table, so comparing it back
+        // to the table cannot fail (proved — perturbing the table leaves this case green while
+        // fastStepsAreMultiplesOfFillOnEveryDisplay, theLadderRampsByTheSameFactorOnEveryDisplay,
+        // speedSecondsFollowHeightAndRate and speedLadderShortensForAShortWindow all go red). Those
+        // four own the ladder's speed semantics; this one owns the named geometries.
+        QStringList offered;
+        for (int level = SpeedLevelMin; level <= SpeedLevelMax; ++level)
+            if (speedLevelFits(level, pixelRows, kMinRows, g.dpr, g.framebufferPerPanel))
+                offered << QString::number(level);
+        QCOMPARE(offered.join(QLatin1Char(',')), QString::fromLatin1(offeredLevels));
     }
 
     // The two configurations Mike compares directly: the scaled mode must no longer ask for more

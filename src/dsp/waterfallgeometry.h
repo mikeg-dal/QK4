@@ -73,7 +73,7 @@ int visibleRowsFor(float waterfallHeightPx, int storedRows, int minRows, qreal f
 // whoever is debugging it.
 //
 // The number is a fixed index into this table, not a position in whatever happens to fit. A level
-// the current window is too short for is SKIPPED when stepping, never renumbered, so level 7 is the
+// the current window is too short for is SKIPPED when stepping, never renumbered, so level 5 is the
 // same speed whatever size the window is.
 
 struct SpeedLevel {
