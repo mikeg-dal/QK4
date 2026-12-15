@@ -7,8 +7,9 @@
 # read a file are checked here instead:
 #
 #   - every jurplel/install-qt-action step takes `version: ${{ env.QT_VERSION }}`, and its workflow
-#     reads .github/qt-version into that variable. A step that deliberately installs another version
-#     (the Qt 6.11 canary) carries the marker `# qt-version: probe` on its version line;
+#     reads .github/qt-version into that variable. A step that deliberately installs another
+#     version — a probe for a version the project has not moved to yet — carries the marker
+#     `# qt-version: probe` on its version line; no step does today;
 #   - no workflow or .github script sets QT_VERSION to a literal, names a Qt install path or
 #     repository folder with a literal version, or installs a distro Qt from apt;
 #   - scripts/build-qtbase-tsan.sh reads the file and has a sha256 for this version;

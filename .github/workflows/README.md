@@ -31,7 +31,6 @@ or `development: <commit subject>`.
 | `build-signed.yml` | Signed, notarized artifacts for every platform, one run page, kept 90 days. Dispatch it on `development` for a tester build (see Tester builds). No Release, no gh-pages |
 | `release.yml` | The same builders, then the GitHub Release and gh-pages. Refuses a tag unless an on-demand `build-signed.yml` run succeeded on the same shipped code, so what testers approved is what ships |
 | `scheduled-sanitizers.yml` | ThreadSanitizer over every ctest suite (no list to keep up to date), Monday and Thursday — weekly raced the cache eviction window, see Build time; failures go to a sticky issue. Builds and caches its own TSan-instrumented qtbase (`scripts/build-qtbase-tsan.sh`) and configures the tests with `-DQK4_TESTS_ONLY=ON`: a distro Qt hides its locking from TSan (#172) |
-| `scheduled-qt611-canary.yml` | Monthly: is there an aqtinstall release newer than 3.3.0, and does it install Qt 6.11 for Windows (red if not)? A control job installs 6.11 with aqtinstall from its fix commit, so a broken probe is red too. Delete once the 6.11 bump lands |
 | `repo-issue-triage.yml` | First-pass triage of new issues |
 | `repo-comment-guard.yml` | Hides disguised-download spam from non-maintainers |
 | `_build-macos.yml` `_build-windows.yml` `_build-pi.yml` `_build-flatpak.yml` | The one definition of each platform's build, packaging and packaged-artifact verification |
@@ -112,8 +111,8 @@ Every runner builds with the one exact Qt in `.github/qt-version`. A workflow re
 Places that cannot read the file (the container image tag, the Flatpak manifest, the TSan checksum
 table, the documented `~/Qt/<version>/macos` paths) are checked by `scripts/check-qt-version.sh` in
 `ci-checks.yml`. To move Qt: change `.github/qt-version`, then fix whatever the script reports.
-A step that deliberately installs another version (the 6.11 canary) marks its `version:` line
-`# qt-version: probe`.
+A step that deliberately installs another version — a probe for a version the project has not moved
+to yet — marks its `version:` line `# qt-version: probe`. No step does today.
 
 ## RealtimeSanitizer
 

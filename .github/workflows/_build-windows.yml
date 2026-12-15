@@ -75,8 +75,13 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          # WHY no 6.11 yet: Qt 6.11 split the Windows repository per toolchain and no released
-          # aqtinstall reads it (scheduled-qt611-canary.yml watches for one).
+          # WHY Windows pins the same version as everything else rather than a newer Qt: from 6.11
+          # on, Qt splits the Windows repository per toolchain (qt6_<ver>/qt6_<ver>_msvc2022_64/,
+          # each with its own Updates.xml), and no RELEASED aqtinstall reads that layout — 3.3.0,
+          # the newest on PyPI since 2025-06-02, fails with "Failed to locate XML data". The fix is
+          # merged in aqtinstall master (PR #1000) but unreleased. macOS and both Linux hosts keep
+          # the flat layout, so only Windows is affected. Options when we move: pin master through
+          # install-qt-action's `aqtsource`, or fetch the archives from download.qt.io directly.
           version: ${{ env.QT_VERSION }}
           host: 'windows'
           target: 'desktop'
