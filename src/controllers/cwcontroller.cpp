@@ -184,9 +184,13 @@ void CwController::applyMode() {
 
 void CwController::applyReversal() {
     // A straight key is on the dit line whatever the paddle orientation.
-    const bool reversed = m_radioState->paddleOrientation() == 'R' && !RadioSettings::instance()->halikeyStraightKey();
+    const bool straight = RadioSettings::instance()->halikeyStraightKey();
+    const bool reversed = m_radioState->paddleOrientation() == 'R' && !straight;
     const bool changed = m_reversed.exchange(reversed, std::memory_order_acq_rel) != reversed;
-    m_keyer->setDitNotes({reversed ? 21 : 20});
+    if (straight)
+        m_keyer->setDitNotes({20, 30}); // Note 30 carries the HaliKey Pro's built-in keyer output.
+    else
+        m_keyer->setDitNotes({reversed ? 21 : 20});
     m_keyer->setDahNotes({reversed ? 20 : 21});
     // WHY only on a change: KP arrives again whenever the weight or iambic mode moves, which must
     // not cut a burst in progress. A real swap must, or a held lever would change meaning mid-key.
