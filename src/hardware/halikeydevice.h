@@ -10,9 +10,11 @@
 #include <QStringList>
 #include <QThread>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
+class HaliKeyProConsole;
 class HaliKeyWorkerBase;
 struct HaliKeyMidiSink;
 
@@ -35,7 +37,7 @@ class HalikeyDevice : public QObject {
     Q_OBJECT
 
 public:
-    // deviceType: 0 = V1.4 serial, 1 = MIDI. HardwareController passes
+    // deviceType: 0 = V1.4 serial, 1 = MIDI, 2 = HaliKey Pro. HardwareController passes
     // the current RadioSettings value at construction and re-sets it
     // via setDeviceType() when settings change — this device class
     // never reads RadioSettings itself, keeping the hardware layer
@@ -47,12 +49,20 @@ public:
     bool openPort(const QString &portName);
     void closePort();
     bool isConnected() const;
+    bool isProSerialSyncActive() const { return m_proSerialSyncActive; }
     QString portName() const;
 
     // Updates the worker variant used on the next openPort(). Does not
     // re-open an in-flight connection — callers that want a live switch
     // should closePort() + openPort() themselves.
     void setDeviceType(int deviceType) { m_deviceType = deviceType; }
+    int deviceType() const { return m_deviceType; }
+
+    // HaliKey Pro USB serial console sync (WPM, pitch, Iambic A/B + paddle orientation).
+    void setProSyncEnabled(bool enabled);
+    void setProRadioWpm(int wpm);
+    void setProRadioPitch(int hz);
+    void setProRadioPaddleParams(QChar iambicMode, bool reversed);
 
     // Available ports
     static QStringList availablePorts();
@@ -100,17 +110,31 @@ signals:
     // receiver's business — see controllers/devicepttcontroller.h.
     void pttContactChanged(bool pressed);
 
+    // HaliKey Pro serial console: operator changed WPM on the device (Speed knob or OLED menu).
+    void proDeviceWpmChanged(int wpm);
+    void proSerialSyncActiveChanged(bool active);
+
 private:
     void drainPttContacts(); // this object's thread, via m_pttWake
+    bool isMidiTransport() const { return m_deviceType == 1 || m_deviceType == 2; }
 
     std::shared_ptr<HaliKeyMidiSink> m_midiSink;
     std::function<void(int, int, int, double)> m_keyerMidiSink; // what setMidiSink() was given
     QThread *m_workerThread = nullptr;
     HaliKeyWorkerBase *m_worker = nullptr;
+    HaliKeyProConsole *m_proConsole = nullptr;
+    std::shared_ptr<std::atomic<std::int64_t>> m_proKeyingActivityNs;
 
     QString m_portName;
     bool m_connected = false;
-    int m_deviceType = 0; // 0 = V1.4 serial, 1 = MIDI. Set via ctor / setDeviceType.
+    bool m_proSyncEnabled = true;
+    bool m_proSerialSyncActive = false;
+    int m_proRadioWpm = 0;
+    int m_proRadioPitchHz = 0;
+    QChar m_proRadioIambic;
+    bool m_proRadioReversed = false;
+    bool m_hasProRadioPaddleParams = false;
+    int m_deviceType = 0; // 0 = V1.4 serial, 1 = MIDI, 2 = HaliKey Pro. Set via ctor / setDeviceType.
     std::atomic<bool> m_straightKey{false};
 
     // The PTT contact path. A real-time thread may not emit a queued signal (CONVENTIONS Rule 16),

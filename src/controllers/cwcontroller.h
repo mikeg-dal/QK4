@@ -144,9 +144,10 @@ private:
     // Main thread only.
     bool m_radioReady = false;
     bool m_kpodPlusGate = false;
+    bool m_isPro = false;
     bool m_sidetoneStreamWanted = false; // last value sent to SidetoneGenerator::setStreamWanted
 
-    // true = V1.4 serial (deviceType 0), false = MIDI (deviceType 1). See invariant 2.
+    // true = V1.4 serial (deviceType 0), false = MIDI / HaliKey Pro (deviceType 1 or 2). See invariant 2.
     std::atomic<bool> m_cachedIsV14{true};
     // The K4's KP paddle orientation is Reverse. See invariant 2.
     std::atomic<bool> m_reversed{false};

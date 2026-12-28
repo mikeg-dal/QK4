@@ -13,11 +13,12 @@ class HaliKeyPortScan;
 class RadioState;
 class CwController;
 class QCheckBox;
+class QFormLayout;
 
 /**
- * @brief OptionsDialog "HaliKey" tab: device type (V1.4 serial / MIDI), port and connect, keyer
- *        settings, sidetone volume, and the K4's key-down delay (KZL, via CwController). Settings
- *        persist in RadioSettings.
+ * @brief OptionsDialog "HaliKey" tab: device type (V1.4 serial / MIDI / HaliKey Pro), port and
+ *        connect, keyer settings, sidetone volume, and the K4's key-down delay (KZL, via
+ *        CwController). Settings persist in RadioSettings.
  */
 class CwKeyerPage : public QWidget {
     Q_OBJECT
@@ -46,18 +47,29 @@ private:
     void startScan(int deviceType);
     void applyCwKeyerPorts(int deviceType, const QStringList &ports);
     void updateCwKeyerDescription();
+    void updateDeviceTypeVisibility();
     void showKeyDownDelay(int ms);
     void sendKeyDownDelay();
 
     HalikeyDevice *m_halikeyDevice;
+    QFormLayout *m_form = nullptr;
     QComboBox *m_cwKeyerDeviceTypeCombo = nullptr;
     QLabel *m_cwKeyerDescLabel = nullptr;
     QComboBox *m_cwKeyerPortCombo = nullptr;
     QPushButton *m_cwKeyerRefreshBtn = nullptr;
     QPushButton *m_cwKeyerConnectBtn = nullptr;
     QLabel *m_cwKeyerStatusLabel = nullptr;
+    QComboBox *m_modeCombo = nullptr;
+    QComboBox *m_inputCombo = nullptr;
+    QWidget *m_ditMemField = nullptr;
+    QLabel *m_keyerHelp = nullptr;
+    QCheckBox *m_proSyncCheck = nullptr;
+    QLabel *m_proSyncHelp = nullptr;
     QCheckBox *m_pttCheck = nullptr;
     QLabel *m_pttHelp = nullptr;
+    QWidget *m_sidetoneSection = nullptr;
+    QWidget *m_sidetoneVolumeField = nullptr;
+    QLabel *m_sidetoneHelp = nullptr;
     QSlider *m_sidetoneVolumeSlider = nullptr;
     QLabel *m_sidetoneVolumeValueLabel = nullptr;
     RadioState *m_radioState;
