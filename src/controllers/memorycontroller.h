@@ -1,6 +1,8 @@
 #ifndef MEMORYCONTROLLER_H
 #define MEMORYCONTROLLER_H
 
+#include "memorybuttonscontroller.h"
+
 #include <QObject>
 #include <QString>
 
@@ -44,8 +46,12 @@ public:
     void openStore();
     void closeOverlay();
     void repositionOverlay();
+    void attachButtons(MemoryButtonsController *buttons);
 
     MemoryModel *model() const { return m_memoryModel; }
+
+signals:
+    void quickMemoryModeChanged(MemoryButtonsController::QuickMemoryMode mode);
 
 private:
     // Write a channel back with a new name, keeping every other field the radio reported.

@@ -114,6 +114,7 @@ private slots:
 
         QSignalSpy recalls(&overlay, &MemoryOverlayWidget::recallRequested);
         QSignalSpy stores(&overlay, &MemoryOverlayWidget::storeRequested);
+        QSignalSpy closed(&overlay, &MemoryOverlayWidget::closed);
 
         overlay.showForMode(MemoryOverlayWidget::Recall);
         QTest::mouseClick(rowFor(&overlay, 21), Qt::LeftButton);
@@ -126,12 +127,14 @@ private slots:
         QCOMPARE(recalls.at(0).at(0).toInt(), 21);
         QCOMPARE(stores.count(), 0);
         QVERIFY(!overlay.isVisible()); // acting closes the list, as the radio's does
+        QCOMPARE(closed.count(), 1);
 
         overlay.showForMode(MemoryOverlayWidget::Store);
         buttonWithText(&overlay, "STO")->click();
         QCOMPARE(stores.count(), 1);
         QCOMPARE(stores.at(0).at(0).toInt(), 21); // the selection survived the mode change
         QCOMPARE(recalls.count(), 1);
+        QCOMPARE(closed.count(), 2);
     }
 
     void theListOpensWhereTheRadioIsAndFollowsIt() {

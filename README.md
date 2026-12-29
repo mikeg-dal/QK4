@@ -245,7 +245,8 @@ Application settings are under **Tools → Settings…** (on macOS, **QK4 → Se
 
 Left-click **M1–M4** to play a stored message once, or right-click to repeat it, equivalent to holding
 the corresponding button on the K4. The repeat delay uses the radio's **MENU → Message Repeat Interval**
-setting. Click **REC** to cancel playback.
+setting. Click **REC** to cancel playback. While the **STORE** or **RCL** memory list is open, left-click
+**M1–M4** to store or recall the current band's four K4 Quick Memories instead of playing a message.
 
 ## Reporting a Bug: Log Files
 

@@ -138,6 +138,89 @@ private slots:
         QCOMPARE(recallSpy.count(), int(buttonIndex == 6 && mouseButton == int(Qt::LeftButton)));
     }
 
+    void quickMemoryStoreAndRecallSendSwitchPairAndDisarm_data() {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<int>("buttonIndex");
+        QTest::addColumn<QString>("prefixCAT");
+        QTest::addColumn<QString>("keyCAT");
+
+        const QStringList keys{"SW17;", "SW51;", "SW18;", "SW52;"};
+        for (int i = 0; i < keys.size(); ++i) {
+            const QString slot = QStringLiteral("M%1").arg(i + 1);
+            QTest::newRow(qPrintable("store-" + slot))
+                << int(MemoryButtonsController::QuickMemoryMode::Store) << i << QString("SW20;") << keys[i];
+            QTest::newRow(qPrintable("recall-" + slot))
+                << int(MemoryButtonsController::QuickMemoryMode::Recall) << i << QString("SW34;") << keys[i];
+        }
+    }
+
+    void quickMemoryStoreAndRecallSendSwitchPairAndDisarm() {
+        QFETCH(int, mode);
+        QFETCH(int, buttonIndex);
+        QFETCH(QString, prefixCAT);
+        QFETCH(QString, keyCAT);
+
+        QPushButton m1("M1"), m2("M2"), m3("M3"), m4("M4"), rec("REC"), store("STORE"), rcl("RCL");
+        QPushButton *buttons[]{&m1, &m2, &m3, &m4};
+        MemoryButtonsController controller(m_connection.get(), &m1, &m2, &m3, &m4, &rec, &store, &rcl);
+        QSignalSpy completedSpy(&controller, &MemoryButtonsController::quickMemoryCompleted);
+        QVERIFY(completedSpy.isValid());
+
+        controller.setQuickMemoryMode(MemoryButtonsController::QuickMemoryMode(mode));
+        m_commands.clear();
+        QTest::mouseClick(buttons[buttonIndex], Qt::LeftButton);
+        m_connection->sendCAT("ID;");
+        QTRY_VERIFY(m_commands.contains("ID;"));
+        QCOMPARE(m_commands, QStringList({prefixCAT, keyCAT, "ID;"}));
+        QCOMPARE(completedSpy.count(), 1);
+        QCOMPARE(controller.quickMemoryMode(), MemoryButtonsController::QuickMemoryMode::None);
+
+        // Once disarmed, the next click on the same key plays the message memory again.
+        m_commands.clear();
+        QTest::mouseClick(buttons[buttonIndex], Qt::LeftButton);
+        m_connection->sendCAT("ID;");
+        QTRY_VERIFY(m_commands.contains("ID;"));
+        QCOMPARE(m_commands, QStringList({keyCAT, "ID;"}));
+        QCOMPARE(completedSpy.count(), 1);
+    }
+
+    void quickMemorySuppressesRepeatAndFollowsModeTransitions() {
+        QPushButton m1("M1"), m2("M2"), m3("M3"), m4("M4"), rec("REC"), store("STORE"), rcl("RCL");
+        MemoryButtonsController controller(m_connection.get(), &m1, &m2, &m3, &m4, &rec, &store, &rcl);
+        QSignalSpy completedSpy(&controller, &MemoryButtonsController::quickMemoryCompleted);
+        QVERIFY(completedSpy.isValid());
+
+        controller.setQuickMemoryMode(MemoryButtonsController::QuickMemoryMode::Store);
+        m_commands.clear();
+        for (QPushButton *btn : {&m1, &m2, &m3, &m4})
+            QTest::mouseClick(btn, Qt::RightButton);
+        QTest::mouseClick(&m1, Qt::MiddleButton);
+        m_connection->sendCAT("ID;");
+        QTRY_VERIFY(m_commands.contains("ID;"));
+        QCOMPARE(m_commands, QStringList({"ID;"}));
+        QCOMPARE(completedSpy.count(), 0);
+        QCOMPARE(controller.quickMemoryMode(), MemoryButtonsController::QuickMemoryMode::Store);
+
+        // Switching from Store to Recall before tapping M2 sends RCL (SW34) rather than STORE.
+        controller.setQuickMemoryMode(MemoryButtonsController::QuickMemoryMode::Recall);
+        m_commands.clear();
+        QTest::mouseClick(&m2, Qt::LeftButton);
+        m_connection->sendCAT("ID;");
+        QTRY_VERIFY(m_commands.contains("ID;"));
+        QCOMPARE(m_commands, QStringList({"SW34;", "SW51;", "ID;"}));
+        QCOMPARE(completedSpy.count(), 1);
+
+        // Clearing back to None (overlay dismissed) restores normal message playback on M1.
+        controller.setQuickMemoryMode(MemoryButtonsController::QuickMemoryMode::Store);
+        controller.setQuickMemoryMode(MemoryButtonsController::QuickMemoryMode::None);
+        m_commands.clear();
+        QTest::mouseClick(&m1, Qt::LeftButton);
+        m_connection->sendCAT("ID;");
+        QTRY_VERIFY(m_commands.contains("ID;"));
+        QCOMPARE(m_commands, QStringList({"SW17;", "ID;"}));
+        QCOMPARE(completedSpy.count(), 1);
+    }
+
     void cleanupTestCase() {
         m_connection.reset();
         QCOMPARE(QFileInfo::exists(m_nativeSettingsPath), m_nativeSettingsExisted);

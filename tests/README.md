@@ -67,7 +67,9 @@ commands, including the absence of an extra tap after a right-click, and the STO
 It isolates QK4 settings in a temporary directory and checks that the native profile is unchanged.
 
 Four additional M1–M4 right-click cases verify the native repeat/hold mapping introduced in #188
-(SW162–SW165), bringing the total to 21 button/gesture pairs.
+(SW162–SW165), bringing the base table to 21 button/gesture pairs, and Quick Memory cases verify
+that Store/Recall mode pairs SW20/SW34 with M1–M4, disarms after completion, and suppresses M1–M4
+right-click repeat while Store/Recall is open.
 
 ```bash
 cmake --build build --target test_memorybuttons
