@@ -2,13 +2,14 @@
 
 #include "hardware/halikeyproconsole.h"
 #include "logging/logcategories.h"
+#include "utils/radioutils.h"
 
 #include <QSerialPortInfo>
 #include <chrono>
 
 namespace {
 constexpr int kPollIntervalMs = 350;
-constexpr int kWpmDebounceMs = 120;
+constexpr int kWriteDebounceMs = 120;
 constexpr int kDumpTimeoutMs = 1200;
 constexpr std::int64_t kKeyingIdleMarginNs = 500LL * 1000LL * 1000LL;
 constexpr int kMaxPollStallTicks = 3;
@@ -20,7 +21,9 @@ std::int64_t steadyNowNs() noexcept {
 } // namespace
 
 HaliKeyProConsole::HaliKeyProConsole(std::shared_ptr<std::atomic<std::int64_t>> lastKeyingActivityNs, QObject *parent)
-    : QObject(parent), m_lastKeyingActivityNs(std::move(lastKeyingActivityNs)) {}
+    : QObject(parent), m_lastKeyingActivityNs(std::move(lastKeyingActivityNs)) {
+    m_sync.setRadioMinWpm(RadioUtils::KEYER_WPM_MIN);
+}
 
 HaliKeyProConsole::~HaliKeyProConsole() {
     close();
@@ -80,10 +83,10 @@ void HaliKeyProConsole::openForMidiPort(const QString &midiPortName) {
     m_pollTimer->setInterval(kPollIntervalMs);
     connect(m_pollTimer, &QTimer::timeout, this, &HaliKeyProConsole::onPollTick);
 
-    m_wpmDebounceTimer = new QTimer(this);
-    m_wpmDebounceTimer->setSingleShot(true);
-    m_wpmDebounceTimer->setInterval(kWpmDebounceMs);
-    connect(m_wpmDebounceTimer, &QTimer::timeout, this, &HaliKeyProConsole::onWpmDebounceTimeout);
+    m_writeDebounceTimer = new QTimer(this);
+    m_writeDebounceTimer->setSingleShot(true);
+    m_writeDebounceTimer->setInterval(kWriteDebounceMs);
+    connect(m_writeDebounceTimer, &QTimer::timeout, this, &HaliKeyProConsole::onWriteDebounceTimeout);
 
     m_dumpTimeoutTimer = new QTimer(this);
     m_dumpTimeoutTimer->setSingleShot(true);
@@ -112,10 +115,10 @@ void HaliKeyProConsole::close() {
         delete m_pollTimer;
         m_pollTimer = nullptr;
     }
-    if (m_wpmDebounceTimer) {
-        m_wpmDebounceTimer->stop();
-        delete m_wpmDebounceTimer;
-        m_wpmDebounceTimer = nullptr;
+    if (m_writeDebounceTimer) {
+        m_writeDebounceTimer->stop();
+        delete m_writeDebounceTimer;
+        m_writeDebounceTimer = nullptr;
     }
     if (m_dumpTimeoutTimer) {
         m_dumpTimeoutTimer->stop();
@@ -135,6 +138,7 @@ void HaliKeyProConsole::close() {
     m_wpmPollInFlight = false;
     m_wpmPollStallTicks = 0;
     m_debouncedRadioWpm = 0;
+    m_debouncedRadioPitchHz = 0;
     m_sync.reset();
     setActive(false);
 }
@@ -147,8 +151,8 @@ void HaliKeyProConsole::setRadioWpm(int wpm) {
         return;
     }
     m_debouncedRadioWpm = wpm;
-    if (m_wpmDebounceTimer)
-        m_wpmDebounceTimer->start();
+    if (m_writeDebounceTimer)
+        m_writeDebounceTimer->start();
 }
 
 void HaliKeyProConsole::setRadioPitch(int hz) {
@@ -158,10 +162,9 @@ void HaliKeyProConsole::setRadioPitch(int hz) {
         m_sync.setRadioPitch(hz);
         return;
     }
-    if (auto cmd = m_sync.onRadioPitchChanged(hz)) {
-        enqueueCommand(std::move(*cmd));
-        flushPendingCommands();
-    }
+    m_debouncedRadioPitchHz = hz;
+    if (m_writeDebounceTimer)
+        m_writeDebounceTimer->start();
 }
 
 void HaliKeyProConsole::setRadioPaddleParams(QChar iambicMode, bool reversed) {
@@ -176,15 +179,28 @@ void HaliKeyProConsole::setRadioPaddleParams(QChar iambicMode, bool reversed) {
     flushPendingCommands();
 }
 
-void HaliKeyProConsole::onWpmDebounceTimeout() {
-    if (!m_port || !m_sync.isDumpLoaded() || m_debouncedRadioWpm <= 0)
+void HaliKeyProConsole::onWriteDebounceTimeout() {
+    if (!m_port || !m_sync.isDumpLoaded())
         return;
-    const int wpm = m_debouncedRadioWpm;
-    m_debouncedRadioWpm = 0;
-    if (auto cmd = m_sync.onRadioWpmChanged(wpm)) {
-        enqueueCommand(std::move(*cmd));
-        flushPendingCommands();
+    bool queued = false;
+    if (m_debouncedRadioWpm > 0) {
+        const int wpm = m_debouncedRadioWpm;
+        m_debouncedRadioWpm = 0;
+        if (auto cmd = m_sync.onRadioWpmChanged(wpm)) {
+            enqueueCommand(std::move(*cmd));
+            queued = true;
+        }
     }
+    if (m_debouncedRadioPitchHz > 0) {
+        const int hz = m_debouncedRadioPitchHz;
+        m_debouncedRadioPitchHz = 0;
+        if (auto cmd = m_sync.onRadioPitchChanged(hz)) {
+            enqueueCommand(std::move(*cmd));
+            queued = true;
+        }
+    }
+    if (queued)
+        flushPendingCommands();
 }
 
 void HaliKeyProConsole::onDumpTimeout() {
@@ -229,6 +245,11 @@ void HaliKeyProConsole::finishDump() {
     m_readingDump = false;
     if (m_dumpTimeoutTimer)
         m_dumpTimeoutTimer->stop();
+    if (m_dumpSnap.mode == HaliKeyPro::Mode::SoftwareKeyer) {
+        qCWarning(lcCwHalikey) << "HaliKeyProConsole: device is in Software Keyer mode (notes 20/21); switch the "
+                                  "HaliKey Pro to Iambic A, Iambic B, or Straight Key for note 30 hardware keying, "
+                                  "or select HaliKey MIDI in QK4";
+    }
     auto cmds = m_sync.onInitialDumpComplete(m_dumpSnap);
     for (auto &cmd : cmds)
         enqueueCommand(std::move(cmd));
@@ -246,7 +267,7 @@ void HaliKeyProConsole::onPollTick() {
         flushPendingCommands();
         return;
     }
-    if (m_wpmDebounceTimer && m_wpmDebounceTimer->isActive())
+    if (m_writeDebounceTimer && m_writeDebounceTimer->isActive())
         return;
     if (m_wpmPollInFlight) {
         if (++m_wpmPollStallTicks < kMaxPollStallTicks)

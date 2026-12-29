@@ -209,6 +209,91 @@ private slots:
         QVERIFY(adopted.has_value());
         QCOMPARE(*adopted, 15);
     }
+
+    void syncStateDoesNotFightSubFloorKnobSpeeds() {
+        HaliKeyPro::SyncState sync;
+        sync.setRadioWpm(20);
+        HaliKeyPro::DeviceSnapshot snap;
+        snap.mode = HaliKeyPro::Mode::IambicB;
+        snap.charWpm = 20;
+        snap.wordWpm = 20.0;
+        QVERIFY(sync.onInitialDumpComplete(snap).empty());
+
+        // Operator turns Pro Speed knob to 6 WPM (below K4's 8 WPM floor):
+        // K4 is updated to its 8 WPM floor, and the resulting K4 echo must NOT push /wpm 8 back.
+        const auto toRadio = sync.onDeviceWpmPolled(6.0, 6.0);
+        QVERIFY(toRadio.has_value());
+        QCOMPARE(*toRadio, 8);
+        QCOMPARE(sync.device().charWpm, 6);
+        QVERIFY(!sync.onRadioWpmChanged(8).has_value());
+        QCOMPARE(sync.device().charWpm, 6);
+
+        // Further knob movement below the K4 floor (6 -> 5 -> 7) leaves the K4 at 8 without
+        // redundant updates and keeps tracking the Pro's true speed.
+        QVERIFY(!sync.onDeviceWpmPolled(5.0, 5.0).has_value());
+        QCOMPARE(sync.device().charWpm, 5);
+        QVERIFY(!sync.onDeviceWpmPolled(7.0, 7.0).has_value());
+        QCOMPARE(sync.device().charWpm, 7);
+
+        // Turning the knob back above the floor (7 -> 9) resumes updating the K4.
+        const auto aboveFloor = sync.onDeviceWpmPolled(9.0, 9.0);
+        QVERIFY(aboveFloor.has_value());
+        QCOMPARE(*aboveFloor, 9);
+        QVERIFY(!sync.onRadioWpmChanged(9).has_value());
+
+        // Returning to 6 WPM, then explicitly raising the K4 to 12 WPM pushes /wpm 12 to the Pro.
+        QCOMPARE(sync.onDeviceWpmPolled(6.0, 6.0), std::optional<int>(8));
+        QVERIFY(!sync.onRadioWpmChanged(8).has_value());
+        QCOMPARE(sync.onRadioWpmChanged(12), std::optional<std::string>("/wpm 12\r\n"));
+        QCOMPARE(sync.device().charWpm, 12);
+
+        // Moving the K4 down to 8 WPM while the Pro is above the floor still pushes /wpm 8.
+        QCOMPARE(sync.onRadioWpmChanged(8), std::optional<std::string>("/wpm 8\r\n"));
+        QCOMPARE(sync.device().charWpm, 8);
+    }
+
+    void syncStatePreservesSubFloorSpeedOnInitialConnectAndPendingGrace() {
+        // K4 at floor (8 WPM) + Pro already at 6 WPM on connect: leave Pro at 6 WPM.
+        {
+            HaliKeyPro::SyncState sync;
+            sync.setRadioWpm(8);
+            HaliKeyPro::DeviceSnapshot snap;
+            snap.mode = HaliKeyPro::Mode::IambicB;
+            snap.charWpm = 6;
+            snap.wordWpm = 6.0;
+            QVERIFY(sync.onInitialDumpComplete(snap).empty());
+            QCOMPARE(sync.device().charWpm, 6);
+        }
+
+        // K4 at floor (8 WPM) + Pro above floor (25 WPM) on connect: still mirror 8 WPM.
+        {
+            HaliKeyPro::SyncState sync;
+            sync.setRadioWpm(8);
+            HaliKeyPro::DeviceSnapshot snap;
+            snap.mode = HaliKeyPro::Mode::IambicB;
+            snap.charWpm = 25;
+            snap.wordWpm = 25.0;
+            QCOMPARE(sync.onInitialDumpComplete(snap), (std::vector<std::string>{"/wpm 8\r\n"}));
+        }
+
+        // Pending radio write (20 -> 26) overridden by knob turn to 6 WPM during grace window.
+        {
+            HaliKeyPro::SyncState sync;
+            sync.setRadioWpm(20);
+            HaliKeyPro::DeviceSnapshot snap;
+            snap.mode = HaliKeyPro::Mode::IambicB;
+            snap.charWpm = 20;
+            snap.wordWpm = 20.0;
+            sync.onInitialDumpComplete(snap);
+
+            QVERIFY(sync.onRadioWpmChanged(26).has_value());
+            for (int i = 0; i < HaliKeyPro::SyncState::kPendingPollGrace; ++i)
+                QVERIFY(!sync.onDeviceWpmPolled(6.0, 6.0).has_value());
+            QCOMPARE(sync.onDeviceWpmPolled(6.0, 6.0), std::optional<int>(8));
+            QCOMPARE(sync.device().charWpm, 6);
+            QVERIFY(!sync.onRadioWpmChanged(8).has_value());
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestHaliKeyProProtocol)

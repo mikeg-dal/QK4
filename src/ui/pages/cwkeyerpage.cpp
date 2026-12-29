@@ -378,7 +378,9 @@ void CwKeyerPage::updateCwKeyerDescription() {
         m_cwKeyerDescLabel->setText("Connect a HaliKey Pro to use its onboard low-latency hardware keyer and "
                                     "headset sidetone. QK4 forwards its timed MIDI key events (note 30) and "
                                     "suppresses computer sidetone; select HaliKey Pro in Audio options to mix "
-                                    "receive audio into the same headset.");
+                                    "receive audio into the same headset. Keep the HaliKey Pro in a hardware "
+                                    "keyer mode (Iambic A, Iambic B, or Straight Key) — to use QK4's software "
+                                    "keyer instead, select HaliKey MIDI.");
     } else if (type == HalikeyDevice::Vail) {
         m_cwKeyerDescLabel->setText(
             "The Vail adapter generates CW locally. "
