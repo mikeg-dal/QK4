@@ -44,7 +44,7 @@ private slots:
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
     void onPollTick();
-    void onWpmDebounceTimeout();
+    void onWriteDebounceTimeout();
     void onDumpTimeout();
 
 private:
@@ -57,7 +57,7 @@ private:
 
     QSerialPort *m_port = nullptr;
     QTimer *m_pollTimer = nullptr;
-    QTimer *m_wpmDebounceTimer = nullptr;
+    QTimer *m_writeDebounceTimer = nullptr;
     QTimer *m_dumpTimeoutTimer = nullptr;
     QByteArray m_readBuffer;
 
@@ -68,6 +68,7 @@ private:
     int m_wpmPollStallTicks = 0;
     bool m_active = false;
     int m_debouncedRadioWpm = 0;
+    int m_debouncedRadioPitchHz = 0;
     std::vector<std::string> m_pendingWrites;
     std::shared_ptr<std::atomic<std::int64_t>> m_lastKeyingActivityNs;
 };

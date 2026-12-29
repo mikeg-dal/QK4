@@ -24,6 +24,7 @@ inline constexpr std::uint16_t kUsbVendorId = 0x2E8A;
 inline constexpr std::uint16_t kUsbProductId = 0x10CD;
 inline constexpr int kMinWpm = 5;
 inline constexpr int kMaxWpm = 60;
+inline constexpr int kDefaultRadioMinWpm = 8; // matches RadioUtils::KEYER_WPM_MIN
 inline constexpr int kMinToneHz = 10;
 inline constexpr int kMaxToneHz = 4000;
 inline constexpr int kKeyerNote = 30;
@@ -349,6 +350,11 @@ public:
     bool isDumpLoaded() const { return m_dumpLoaded; }
     const DeviceSnapshot &device() const { return m_device; }
 
+    void setRadioMinWpm(int minWpm) {
+        if (minWpm >= kMinWpm && minWpm <= kMaxWpm)
+            m_radioMinWpm = minWpm;
+    }
+
     void setRadioWpm(int wpm) {
         if (wpm > 0)
             m_radioWpm = clampWpm(wpm);
@@ -439,15 +445,21 @@ public:
             m_pendingRadioWpm.reset();
             m_device.charWpm = wpm;
             m_device.wordWpm = wordWpm;
-            m_radioWpm = wpm;
-            return wpm;
+            const int radioTarget = std::max(wpm, m_radioMinWpm);
+            if (radioTarget == m_radioWpm)
+                return std::nullopt;
+            m_radioWpm = radioTarget;
+            return radioTarget;
         }
 
         if (wpm != m_device.charWpm) {
             m_device.charWpm = wpm;
             m_device.wordWpm = wordWpm;
-            m_radioWpm = wpm;
-            return wpm;
+            const int radioTarget = std::max(wpm, m_radioMinWpm);
+            if (radioTarget == m_radioWpm)
+                return std::nullopt;
+            m_radioWpm = radioTarget;
+            return radioTarget;
         }
         m_device.wordWpm = wordWpm;
         return std::nullopt;
@@ -456,6 +468,11 @@ public:
 private:
     std::optional<std::string> applyRadioWpm(int clampedWpm) {
         if (m_device.charWpm == clampedWpm)
+            return std::nullopt;
+        // WHY: HaliKey Pro runs down to 5 WPM while the K4 floors at 8 WPM. When the radio sits
+        // at its floor and the Pro is below it (5-7 WPM), leave the Pro alone rather than pushing
+        // /wpm 8 back over the operator's Speed knob.
+        if (clampedWpm == m_radioMinWpm && m_device.charWpm > 0 && m_device.charWpm < m_radioMinWpm)
             return std::nullopt;
         std::string cmd = formatWpm(clampedWpm, m_device.charWpm, m_device.wordWpm);
         if (m_device.charWpm > 0 && m_device.wordWpm > 0.0 && m_device.wordWpm < m_device.charWpm - 0.5) {
@@ -499,6 +516,7 @@ private:
 
     bool m_dumpLoaded = false;
     DeviceSnapshot m_device;
+    int m_radioMinWpm = kDefaultRadioMinWpm;
     int m_radioWpm = 0;
     int m_radioPitchHz = 0;
     char m_radioIambic = 0;
