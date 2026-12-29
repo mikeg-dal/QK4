@@ -113,7 +113,9 @@ Grouped by concern:
 - **MemoryController** — the K4's 200 frequency memories: owns `MemoryModel` and the RCL / STO list
   overlay over the panadapter, asks for `MCDF` and `MC` once the radio is ready (neither is in the
   RDY dump), and sends `MCR` / `MC`+`MCS`. STO and RCL open QK4's own list rather than pressing the
-  radio's keys, which would open it on the front panel where a remote operator cannot see it.
+  radio's keys, which would open it on the front panel where a remote operator cannot see it, and
+  coordinates with `MemoryButtonsController` (`attachButtons`) so M1–M4 still act as per-band Quick
+  Memories while the list is open.
 - **FeatureMenuController** — ATTN/NB/NR/NOTCH feature menu bar (`FeatureMenuBar`, a `K4PopupBase` popup)
 - **AntennaConfigController** — three antenna-config popups (Main RX, Sub RX, TX)
 - **MenuController** — K4 MEDF menu system + overlay
@@ -124,7 +126,7 @@ Grouped by concern:
 - **BandNavigationController** — band-popup selection → BN CAT + band-stack logic
 - **SideControlScrollController** — SideControlPanel scroll-wheel handlers (WPM/pitch/mic/comp/power QRP-QRO/delay/BW/HI/LO/SHIFT/RF gain/squelch); shared HI/LO filter-edge math
 - **RightSideController** — RightSidePanel button click → CAT / FeatureMenu / ModePopup / Macro dispatch. B-SET-aware APF + RATE + KHZ routing.
-- **MemoryButtonsController** — M1-M4 / REC / STORE / RCL button dispatch. Left-click on M1-M4 / REC sends SW17/51/18/52/19; STORE / RCL request QK4's channel list through MemoryController. Right-click on M1-M4 sends hold SW162/163/164/165 (repeat), and on REC/STORE/RCL sends alt SW137/138/139 (BANK / AF REC / AF PLAY) via installed event filter.
+- **MemoryButtonsController** — M1-M4 / REC / STORE / RCL button dispatch. Left-click on M1-M4 / REC sends SW17/51/18/52/19; STORE / RCL request QK4's channel list through MemoryController. While the Store or Recall overlay is open, left-click on M1-M4 sends the K4 Quick Memory pair (SW20/SW34 + SW17/51/18/52) and closes the overlay, and right-click on M1-M4 is suppressed. Otherwise, right-click on M1-M4 sends hold SW162/163/164/165 (repeat), and on REC/STORE/RCL sends alt SW137/138/139 (BANK / AF REC / AF PLAY) via installed event filter.
 
 ### Display / indicator (RadioState → widget)
 - **StatusBarController** — top status bar (clock, readings, K4+KPA status) and the power button's remote power-off `ConfirmPopup`

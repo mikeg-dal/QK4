@@ -964,9 +964,7 @@ void MainWindow::setupVfoSection(QWidget *parent) {
     auto *memoryButtons =
         new MemoryButtonsController(m_connectionController, memoryKeys.m1, memoryKeys.m2, memoryKeys.m3, memoryKeys.m4,
                                     memoryKeys.rec, memoryKeys.store, memoryKeys.rcl, this);
-    connect(memoryButtons, &MemoryButtonsController::storeRequested, m_memoryController, &MemoryController::openStore);
-    connect(memoryButtons, &MemoryButtonsController::recallRequested, m_memoryController,
-            &MemoryController::openRecall);
+    m_memoryController->attachButtons(memoryButtons);
 
     centerLayout->addStretch(); // Balance below
     layout->addWidget(centerWidget);

@@ -16,6 +16,8 @@ MemoryController::MemoryController(ConnectionController *connection, SpectrumCon
     connect(m_overlay, &MemoryOverlayWidget::recallRequested, this, &MemoryController::recallChannel);
     connect(m_overlay, &MemoryOverlayWidget::storeRequested, this, &MemoryController::store);
     connect(m_overlay, &MemoryOverlayWidget::renameRequested, this, &MemoryController::rename);
+    connect(m_overlay, &MemoryOverlayWidget::closed, this,
+            [this]() { emit quickMemoryModeChanged(MemoryButtonsController::QuickMemoryMode::None); });
 }
 
 void MemoryController::ingestMcdf(const QString &cmd) {
@@ -42,11 +44,22 @@ void MemoryController::clearModel() {
 void MemoryController::openRecall() {
     refreshBeforeShowing();
     m_overlay->showForMode(MemoryOverlayWidget::Recall);
+    emit quickMemoryModeChanged(MemoryButtonsController::QuickMemoryMode::Recall);
 }
 
 void MemoryController::openStore() {
     refreshBeforeShowing();
     m_overlay->showForMode(MemoryOverlayWidget::Store);
+    emit quickMemoryModeChanged(MemoryButtonsController::QuickMemoryMode::Store);
+}
+
+void MemoryController::attachButtons(MemoryButtonsController *buttons) {
+    if (!buttons)
+        return;
+    connect(buttons, &MemoryButtonsController::storeRequested, this, &MemoryController::openStore);
+    connect(buttons, &MemoryButtonsController::recallRequested, this, &MemoryController::openRecall);
+    connect(buttons, &MemoryButtonsController::quickMemoryCompleted, this, &MemoryController::closeOverlay);
+    connect(this, &MemoryController::quickMemoryModeChanged, buttons, &MemoryButtonsController::setQuickMemoryMode);
 }
 
 void MemoryController::refreshBeforeShowing() {
