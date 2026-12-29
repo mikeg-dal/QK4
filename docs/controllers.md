@@ -127,7 +127,7 @@ Grouped by concern:
 - **MemoryButtonsController** — M1-M4 / REC / STORE / RCL button dispatch. Left-click on M1-M4 / REC sends SW17/51/18/52/19; STORE / RCL request QK4's channel list through MemoryController. Right-click on M1-M4 sends hold SW162/163/164/165 (repeat), and on REC/STORE/RCL sends alt SW137/138/139 (BANK / AF REC / AF PLAY) via installed event filter.
 
 ### Display / indicator (RadioState → widget)
-- **StatusBarController** — top status bar (clock, readings, K4+KPA status) and the power button's remote power-off `ConfirmPopup`
+- **StatusBarController** — top status bar (clock, readings, K4+KPA status, HaliKey CW KEY connection toggle) and the power button's remote power-off `ConfirmPopup`
 - **ModeLabelController** — VFO A/B mode label text (ESSB "+" suffix included)
 - **VfoFrequencyController** — VFO A/B frequency display (RIT/XIT offset applied)
 - **AntennaDisplayController** — TX / RX Main / RX Sub antenna label text
