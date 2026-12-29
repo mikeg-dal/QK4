@@ -8,6 +8,7 @@
 #include "halikeyv14worker.h"
 #include "halikeyworkerbase.h"
 #include "utils/threadshutdown.h"
+#include "vailmidiworker.h"
 #include <QDebug>
 #include <QMetaObject>
 #include <QSerialPortInfo>
@@ -93,10 +94,36 @@ bool HalikeyDevice::openPort(const QString &portName) {
     m_portName = portName;
     m_pttAccepting.store(true, std::memory_order_release);
 
-    // Create worker based on injected device type (0 = V1.4, 1 = MIDI, 2 = HaliKey Pro)
-    const bool midiTransport = isMidiTransport();
-    const bool isPro = (m_deviceType == HaliKeyPortScan::kProType);
-    if (midiTransport) {
+    // Worker per device type: Vail runs its own timed-keying worker; HaliKey MIDI and HaliKey Pro
+    // share the MIDI worker (the Pro's difference is which notes mean what, decided in
+    // CwController, plus its serial console below); the V1.4 serial device polls lines.
+    const bool isPro = (m_deviceType == Pro);
+    if (m_deviceType == Vail) {
+        auto *vail = new VailMidiWorker(portName, m_vailWpm, m_vailPitchHz, m_vailMode);
+        m_worker = vail;
+        m_vailWorkerEpoch = std::make_shared<quint64>(m_vailRouting->epoch.load(std::memory_order_acquire));
+        const auto token = m_vailWorkerEpoch;
+        connect(
+            vail, &VailMidiWorker::timedKeyingCommand, this,
+            [this, token](const QString &command) {
+                emit timedKeyingCommand(command);
+                emit routedVailKeyingCommand(command, *token);
+            },
+            Qt::DirectConnection);
+        connect(
+            vail, &VailMidiWorker::keyingStateChanged, this,
+            [this, token](bool down, qint64 timestampNs) {
+                emit routedVailKeyingStateChanged(down, *token, timestampNs);
+            },
+            Qt::DirectConnection);
+        connect(
+            vail, &VailMidiWorker::keyingAborted, this,
+            [this, token]() {
+                emit timedKeyingCommand(QStringLiteral("RX;"));
+                emit routedVailKeyingCommand(QStringLiteral("RX;"), *token);
+            },
+            Qt::DirectConnection);
+    } else if (isMidiTransport()) {
         m_worker = new HaliKeyMidiWorker(portName, m_midiSink);
     } else {
         m_worker = new HaliKeyV14Worker(portName);
@@ -110,7 +137,7 @@ bool HalikeyDevice::openPort(const QString &portName) {
     // Straight through, on the worker thread: the keyer stamps the edge on arrival.
     connect(m_worker, &HaliKeyWorkerBase::paddleChanged, this, &HalikeyDevice::paddleChanged, Qt::DirectConnection);
 
-    if (!midiTransport) {
+    if (m_deviceType == Serial) {
         // The serial device's PTT contact is the dit line itself. WHY a SECOND connection rather
         // than a lambda wrapping the one above: that one is the CW keying hot path and is left
         // byte-for-byte as it was, so nothing here can change an element's timing. The MIDI worker
@@ -152,9 +179,15 @@ bool HalikeyDevice::openPort(const QString &portName) {
         connect(m_workerThread, &QThread::finished, m_proConsole, &QObject::deleteLater);
     }
 
-    connect(m_worker, &HaliKeyWorkerBase::portOpened, this, [this, isPro]() {
-        const char *label = isPro ? "(HaliKey Pro)" : (isMidiTransport() ? "(MIDI)" : "(V1.4 serial)");
-        qCInfo(lcCwHalikey) << "HaliKey opened on" << m_portName << label;
+    const quint64 generation = ++m_workerGeneration;
+    connect(m_worker, &HaliKeyWorkerBase::portOpened, this, [this, generation]() {
+        if (generation != m_workerGeneration || !m_worker)
+            return;
+        const char *transport = m_deviceType == Vail   ? "(Vail MIDI)"
+                                : m_deviceType == Pro  ? "(HaliKey Pro)"
+                                : m_deviceType == Midi ? "(MIDI)"
+                                                       : "(V1.4 serial)";
+        qCInfo(lcCwHalikey) << "CW keyer opened on" << m_portName << transport;
         m_connected = true;
         if (m_proConsole && m_proSyncEnabled) {
             if (m_proRadioWpm > 0)
@@ -170,8 +203,11 @@ bool HalikeyDevice::openPort(const QString &portName) {
                                       m_portName);
         }
         emit connected();
+        updateVailRouting();
     });
-    connect(m_worker, &HaliKeyWorkerBase::errorOccurred, this, [this](const QString &error) {
+    connect(m_worker, &HaliKeyWorkerBase::errorOccurred, this, [this, generation](const QString &error) {
+        if (generation != m_workerGeneration || !m_worker)
+            return;
         qCWarning(lcCwHalikey) << "HalikeyDevice: Worker error -" << error;
         closePort();
         emit connectionError(error);
@@ -184,16 +220,44 @@ bool HalikeyDevice::openPort(const QString &portName) {
     connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
 
     m_workerThread->start();
+    updateVailRouting();
     return true;
 }
 
+void HalikeyDevice::setDeviceType(int deviceType) {
+    if (deviceType == m_deviceType)
+        return;
+    closePort();
+    m_deviceType = deviceType;
+}
+
 void HalikeyDevice::closePort() {
+    closeWorker(true);
+}
+
+void HalikeyDevice::closeWorker(bool cleanupVail) {
     // BEFORE the thread is stopped: a PTT edge posted from here on is dropped rather than queued.
     // A press delivered after disconnected() would key the transmitter with no release to follow it,
     // and ThreadShutdown::retire() may DISOWN a stuck thread rather than join it, so "the thread is
     // gone" is not something this can assume.
     m_pttAccepting.store(false, std::memory_order_release);
 
+    const QDeadlineTimer deadline(kWorkerStopTimeout);
+    ++m_workerGeneration; // disconnect() does not cancel already queued opened/error callbacks.
+    const quint64 epoch = m_vailRouting->invalidate();
+    auto *vail = qobject_cast<VailMidiWorker *>(m_worker);
+    bool cleanupFailed = vail && !cleanupVail;
+    // WHY: send the matching key-up while the worker-to-radio route is still connected.
+    if (vail && cleanupVail) {
+        const auto token = m_vailWorkerEpoch;
+        cleanupFailed = !ThreadShutdown::callBlocking(
+            vail,
+            [vail, token, epoch]() {
+                vail->setKeyingEnabled(false); // Cleanup carries the generation which keyed DOWN.
+                *token = epoch;
+            },
+            deadline);
+    }
     // Disconnect worker signals FIRST — prevent stale queued events
     // from reaching slots after state reset
     if (m_proConsole) {
@@ -202,14 +266,20 @@ void HalikeyDevice::closePort() {
     if (m_worker) {
         disconnect(m_worker, nullptr, this, nullptr);
         m_worker->stop();
-        m_worker->prepareShutdown();
+        if (vail) {
+            ThreadShutdown::callBlocking(vail, [vail]() { vail->prepareShutdown(); }, deadline);
+        } else {
+            m_worker->prepareShutdown();
+        }
     }
 
-    // The worker and pro console go with their thread (finished -> deleteLater), or stay on it if
-    // the thread is disowned; their signals into this object were cut above either way.
-    ThreadShutdown::retire(m_workerThread, QDeadlineTimer(kWorkerStopTimeout), lcCwHalikey());
+    // The worker and the Pro console go with their thread (finished -> deleteLater), or stay on it
+    // if the thread is disowned; their signals into this object were cut above either way.
+    ThreadShutdown::retire(m_workerThread, deadline, lcCwHalikey());
     m_worker = nullptr;
     m_proConsole = nullptr;
+    m_vailWorkerEpoch.reset();
+    m_vailWorkerEnabled = false;
 
     bool wasConnected = m_connected;
     bool wasProSync = m_proSerialSyncActive;
@@ -227,6 +297,55 @@ void HalikeyDevice::closePort() {
     }
     if (wasConnected) {
         emit disconnected();
+    }
+    if (cleanupFailed) {
+        qCWarning(lcCwHalikey) << "Vail keying cleanup timed out; disconnecting the radio for safety";
+        emit vailCleanupFailed();
+    }
+}
+
+void HalikeyDevice::configureVailKeyer(int wpm, int pitchHz, int mode) {
+    m_vailWpm = wpm;
+    m_vailPitchHz = pitchHz;
+    m_vailMode = mode;
+    if (auto *vail = qobject_cast<VailMidiWorker *>(m_worker)) {
+        QMetaObject::invokeMethod(vail, "configure", Qt::QueuedConnection, Q_ARG(int, wpm), Q_ARG(int, pitchHz),
+                                  Q_ARG(int, mode));
+    }
+}
+
+void HalikeyDevice::setVailKeyingEnabled(bool enabled) {
+    m_vailKeyingEnabled = enabled;
+    updateVailRouting();
+}
+
+void HalikeyDevice::updateVailRouting() {
+    const bool enabled = m_vailKeyingEnabled && m_connected && m_deviceType == Vail;
+    if (enabled == m_vailRouting->enabled.load(std::memory_order_acquire) && enabled == m_vailWorkerEnabled)
+        return;
+    const quint64 epoch = m_vailRouting->invalidate();
+    m_vailRouting->enabled.store(enabled, std::memory_order_release);
+    m_vailWorkerEnabled = enabled;
+    if (auto *vail = qobject_cast<VailMidiWorker *>(m_worker)) {
+        const auto token = m_vailWorkerEpoch;
+        // A takeover can start the KPOD+ immediately after this returns. Queue Vail
+        // cleanup to I/O first, so it cannot arrive after the replacement keyer.
+        const auto update = [vail, token, epoch, enabled]() {
+            if (enabled) {
+                *token = epoch;
+                vail->setKeyingEnabled(true);
+            } else {
+                vail->setKeyingEnabled(false);
+                *token = epoch;
+            }
+        };
+        if (enabled) {
+            QMetaObject::invokeMethod(vail, update, Qt::QueuedConnection);
+        } else if (!ThreadShutdown::callBlocking(vail, update, QDeadlineTimer(kWorkerStopTimeout))) {
+            closeWorker(false);
+            emit connectionError(QStringLiteral("Vail did not finish keying cleanup in time. The radio was "
+                                                "disconnected; reconnect before keying again."));
+        }
     }
 }
 
