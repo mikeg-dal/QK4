@@ -33,12 +33,14 @@ public:
     void request(int deviceType, Enumerator enumerate);
     bool isScanning() const { return m_scanning; }
 
-    /// The row to select: the saved port if listed, else for MIDI the first port named HaliKey,
-    /// else -1 (leave the list's own default).
+    /// The row to select: the saved port if listed, else for HaliKey Pro the first port named
+    /// HaliKey Pro (falling back to HaliKey), else for MIDI the first port named HaliKey, else -1
+    /// (leave the list's own default).
     static int chooseIndex(const QStringList &ports, const QString &savedPort, int deviceType);
 
     static constexpr int kSerialType = 0;
     static constexpr int kMidiType = 1;
+    static constexpr int kProType = 2;
 
 signals:
     void finished(int deviceType, const QStringList &ports);

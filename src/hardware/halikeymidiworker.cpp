@@ -198,9 +198,8 @@ void HaliKeyMidiWorker::midiCallback(double deltaTime, std::vector<unsigned char
     }
     // Raw to the keyer, on this thread, with RtMidi's own delta: the paddle edge is stamped on
     // arrival (PaddleKeyer::midiMessage, ported from K4-Companion). No log line per note: this is a
-    // real-time thread (CONVENTIONS Rule 16). The HaliKey MIDI user guide's notes are 20 (left
-    // paddle), 21 (right paddle) and 31 (footswitch); the keyer maps 20/21 and ignores the rest,
-    // which keeps footswitch PTT withdrawn (see cwcontroller.h).
+    // real-time thread (CONVENTIONS Rule 16). CwController maps the paddle and straight-key notes,
+    // and HalikeyDevice handles note 31 for PTT.
     if (self->m_sink)
         self->m_sink->call(status, note, velocity, deltaTime);
 }

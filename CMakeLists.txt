@@ -294,6 +294,7 @@ set(SOURCES
     src/hardware/halikeyworkerbase.cpp
     src/hardware/halikeyv14worker.cpp
     src/hardware/halikeymidiworker.cpp
+    src/hardware/halikeyproconsole.cpp
     src/hardware/halikeyportscan.cpp
     src/hardware/mididevicewatcher.cpp
     src/hardware/paddlekeyer.cpp
@@ -469,6 +470,8 @@ set(HEADERS
     src/hardware/halikeyworkerbase.h
     src/hardware/halikeyv14worker.h
     src/hardware/halikeymidiworker.h
+    src/hardware/halikeyproconsole.h
+    src/hardware/halikey_pro_protocol.h
     src/hardware/halikeyportscan.h
     src/hardware/paddlekeyer.h
     src/hardware/keyertiming.h

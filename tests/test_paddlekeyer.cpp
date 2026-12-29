@@ -48,7 +48,7 @@ struct StraightRig {
 
     StraightRig() {
         keyer.setStraightKeying(true);
-        keyer.setDitNotes({20});
+        keyer.setDitNotes({20, 30});
         keyer.setDitSignal(PaddleKeyer::Signal::DSR);
         keyer.setMuteRadioMonitor(false);
         keyer.setSpeed(30);
@@ -83,15 +83,22 @@ class TestPaddleKeyer : public QObject {
 private slots:
     // ---- MoMIDI timing (k4companion:19924-20008) ----
 
+    void midiVelocityAndAftertouchCarryDeviceTime_data() {
+        QTest::addColumn<int>("note");
+        QTest::newRow("legacy straight key") << 20;
+        QTest::newRow("HaliKey Pro keyer") << 30;
+    }
+
     // A note's velocity carries the milliseconds since the device's previous event; poly
     // aftertouch carries whole 126 ms steps. With a straight key those deltas are the KZD/KZU
     // intervals directly.
     void midiVelocityAndAftertouchCarryDeviceTime() {
+        QFETCH(int, note);
         StraightRig rig;
-        rig.keyer.midiMessage(0x90, 20, 10, 0); // down, 10 ms after the previous event
+        rig.keyer.midiMessage(0x90, note, 10, 0); // down, 10 ms after the previous event
         rig.drain();
-        rig.keyer.midiMessage(0xa0, 20, 1, 0); // 1 x 126 ms ...
-        rig.keyer.midiMessage(0x80, 20, 4, 0); // ... + 4 ms = 130 ms down
+        rig.keyer.midiMessage(0xa0, note, 1, 0); // 1 x 126 ms ...
+        rig.keyer.midiMessage(0x80, note, 4, 0); // ... + 4 ms = 130 ms down
         rig.drain();
         QCOMPARE(rig.link.sent, (std::vector<std::string>{"KZD0010;", "KZU0130;"}));
     }

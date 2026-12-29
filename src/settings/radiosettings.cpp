@@ -75,7 +75,7 @@ int percent(qint64 value) {
 }
 
 int halikeyDeviceTypeIndex(qint64 type) {
-    return static_cast<int>(std::clamp<qint64>(type, 0, 1)); // 0 = V1.4 serial, 1 = MIDI
+    return static_cast<int>(std::clamp<qint64>(type, 0, 2)); // 0 = V1.4 serial, 1 = MIDI, 2 = HaliKey Pro
 }
 
 int halikeyKeyerModeIndex(qint64 mode) {
@@ -779,6 +779,18 @@ void RadioSettings::setHalikeyMuteRadioMonitor(bool mute) {
     }
 }
 
+bool RadioSettings::halikeyProSync() const {
+    return m_halikeyProSync;
+}
+
+void RadioSettings::setHalikeyProSync(bool enabled) {
+    if (m_halikeyProSync != enabled) {
+        m_halikeyProSync = enabled;
+        save();
+        emit halikeyProSyncChanged(enabled);
+    }
+}
+
 // =============================================================================
 // KPOD+ Keyer Settings
 // =============================================================================
@@ -1015,6 +1027,7 @@ void RadioSettings::load() {
     m_halikeyPtt = m_settings.value("halikey/ptt", false).toBool();
     m_halikeyDitMemoryDelay = percent(storedInt(m_settings.value("halikey/ditMemoryDelay"), 33));
     m_halikeyMuteRadioMonitor = m_settings.value("halikey/muteRadioMonitor", false).toBool();
+    m_halikeyProSync = m_settings.value("halikey/proSync", true).toBool();
 
     // KPOD+ keyer settings
     m_kpodPlusEncodeMode = kpodPlusEncodeModeIndex(storedInt(m_settings.value("kpodPlus/encodeMode"), 0));
@@ -1137,6 +1150,7 @@ void RadioSettings::save() {
     m_settings.setValue("halikey/ptt", m_halikeyPtt);
     m_settings.setValue("halikey/ditMemoryDelay", m_halikeyDitMemoryDelay);
     m_settings.setValue("halikey/muteRadioMonitor", m_halikeyMuteRadioMonitor);
+    m_settings.setValue("halikey/proSync", m_halikeyProSync);
 
     // KPOD+ keyer settings
     m_settings.setValue("kpodPlus/encodeMode", m_kpodPlusEncodeMode);

@@ -903,6 +903,12 @@ target_include_directories(test_halikeyportscan PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_halikeyportscan Qt6::Core Qt6::Test)
 add_test(NAME HaliKeyPortScanTests COMMAND test_halikeyportscan)
 
+# HaliKey Pro serial console protocol and bidirectional WPM/pitch/paddle sync.
+add_executable(test_halikeyproprotocol test_halikeyproprotocol.cpp)
+target_include_directories(test_halikeyproprotocol PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_halikeyproprotocol Qt6::Core Qt6::Test)
+add_test(NAME HaliKeyProProtocolTests COMMAND test_halikeyproprotocol)
+
 # Logging categories: the qk4.* scheme, debug off by default, defined only in src/logging/.
 add_executable(test_logcategories test_logcategories.cpp)
 target_include_directories(test_logcategories PRIVATE ${CMAKE_SOURCE_DIR}/src)

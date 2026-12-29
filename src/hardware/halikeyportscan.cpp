@@ -74,8 +74,14 @@ void HaliKeyPortScan::onWorkerDone(int deviceType, const QStringList &ports) {
 
 int HaliKeyPortScan::chooseIndex(const QStringList &ports, const QString &savedPort, int deviceType) {
     const int saved = savedPort.isEmpty() ? -1 : static_cast<int>(ports.indexOf(savedPort));
-    if (saved >= 0 || deviceType != kMidiType)
+    if (saved >= 0 || (deviceType != kMidiType && deviceType != kProType))
         return saved;
+    if (deviceType == kProType) {
+        for (int i = 0; i < ports.size(); ++i) {
+            if (ports[i].contains(QStringLiteral("HaliKey Pro"), Qt::CaseInsensitive))
+                return i;
+        }
+    }
     for (int i = 0; i < ports.size(); ++i) {
         if (ports[i].contains(QStringLiteral("HaliKey"), Qt::CaseInsensitive))
             return i;

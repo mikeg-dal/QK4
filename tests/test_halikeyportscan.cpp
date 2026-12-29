@@ -26,6 +26,7 @@ private slots:
         QTest::addColumn<int>("expected");
         const QStringList serial{"cu.Bluetooth", "tty.usbserial-A", "tty.usbserial-B"};
         const QStringList midi{"IAC Bus", "Some Synth", "HaliKey MIDI"};
+        const QStringList proAndMidi{"IAC Bus", "HaliKey MIDI-1111", "HaliKey Pro-JJAY"};
         QTest::newRow("serial saved found") << serial << "tty.usbserial-B" << 0 << 2;
         QTest::newRow("serial saved gone") << serial << "tty.usbserial-Z" << 0 << -1;
         QTest::newRow("serial nothing saved") << serial << QString() << 0 << -1;
@@ -33,6 +34,10 @@ private slots:
         QTest::newRow("midi saved gone picks HaliKey") << midi << "Gone" << 1 << 2;
         QTest::newRow("midi HaliKey match is case-blind") << QStringList{"x", "HALIKEY 2"} << QString() << 1 << 1;
         QTest::newRow("midi no HaliKey") << QStringList{"a", "b"} << QString() << 1 << -1;
+        QTest::newRow("pro prefers HaliKey Pro over MIDI") << proAndMidi << QString() << 2 << 2;
+        QTest::newRow("pro saved found") << proAndMidi << "HaliKey MIDI-1111" << 2 << 1;
+        QTest::newRow("pro falls back to HaliKey") << midi << QString() << 2 << 2;
+        QTest::newRow("pro no HaliKey") << QStringList{"a", "b"} << QString() << 2 << -1;
         QTest::newRow("serial never guesses HaliKey") << QStringList{"a", "HaliKey"} << QString() << 0 << -1;
         QTest::newRow("empty list") << QStringList{} << "tty.usbserial-A" << 0 << -1;
     }
