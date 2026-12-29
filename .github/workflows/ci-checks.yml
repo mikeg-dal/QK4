@@ -100,7 +100,7 @@ jobs:
         # WHY: most pushes change a few files, but every job rebuilt all of them. ccache keeps the
         # objects per job across runs (saved in its post step). Not used in ci-codeql.yml: CodeQL
         # reads each compile as it happens, and a cache hit would hide that file from it.
-        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: ${{ github.job }}
           max-size: 500M
@@ -160,7 +160,7 @@ jobs:
         # WHY: most pushes change a few files, but every job rebuilt all of them. ccache keeps the
         # objects per job across runs (saved in its post step). Not used in ci-codeql.yml: CodeQL
         # reads each compile as it happens, and a cache hit would hide that file from it.
-        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: ${{ github.job }}
           max-size: 500M
@@ -252,7 +252,7 @@ jobs:
         # WHY: most pushes change a few files, but every job rebuilt all of them. ccache keeps the
         # objects per job across runs (saved in its post step). Not used in ci-codeql.yml: CodeQL
         # reads each compile as it happens, and a cache hit would hide that file from it.
-        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: ${{ github.job }}
           max-size: 500M
